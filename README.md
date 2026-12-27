@@ -1,48 +1,48 @@
-# blender-mouse-klavye
+# blender-mouse-keyboard
 
-Claude'un Blender'ı mouse ve klavyeyle kullanarak **3D model** ve **animasyon** yapması için bir skill.
+A Claude skill for **3D modeling** and **animation** in Blender, using the mouse and keyboard instead of Python scripts.
 
-> Durum: ilk sürüm. Henüz gerçek bir Blender projesinde test edilmedi.
+> Status: first version. Not yet tested on a real Blender project.
 
-## Ne yapar?
+## What it does
 
-- Python kodu yazmak yerine Blender arayüzünü kullanır: tıklar, kısayollara basar, değerleri sayıyla girer.
-- Aşama aşama ilerler: plan, kaba form veya ana pozlar, detay, kontrol.
-- Her aşamada ekran görüntüsüne bakar, hataları bulur ve düzeltir.
-- Sonucu Unity için hazırlar (FBX).
+- Works in the Blender interface: clicks, uses shortcuts and types exact values.
+- Goes step by step: plan, rough shape or key poses, detail, review.
+- Looks at screenshots after every stage, finds problems and fixes them.
+- Prepares the result for Unity (FBX).
 
-## Gerekenler
+## Requirements
 
 - Blender
-- Claude'da bilgisayar kontrolü (computer use)
+- Claude with computer use
 
-## Kurulum
+## Installation
 
-**Claude uygulaması:** Bu klasörü `SKILL.md` ile birlikte zip yap ve skill olarak yükle.
+**Claude app:** Zip this folder, including `SKILL.md`, and upload it as a skill.
 
 **Claude Code:**
 
 ```bash
-git clone https://github.com/wjeasz4/blender-mouse-klavye ~/.claude/skills/blender-mouse-klavye
+git clone https://github.com/wjeasz4/blender-mouse-keyboard ~/.claude/skills/blender-mouse-keyboard
 ```
 
-## Örnek istekler
+## Example prompts
 
-- "Bu görseldeki stilde low-poly bir kule yap, mouse ve klavye kullan."
-- "Bu karaktere 30 FPS yürüme döngüsü yap."
-- "Bu animasyon robotik duruyor, düzelt."
+- "Make a low-poly tower in the style of this image, using mouse and keyboard."
+- "Make a 30 FPS walk cycle for this character."
+- "This animation looks robotic. Fix it."
 
-## Sınırlar
+## Limitations
 
-- Python'dan daha yavaştır.
-- Gerçekçi insan, yüz ve hayvan modellerinde zayıftır. Bunlarda hazır model veya mocap düzenlemek daha iyidir.
-- Skill çalışırken mouse ve klavyeye dokunmayın.
+- Slower than Python scripting.
+- Weak at realistic humans, faces and animals. Editing a ready-made model or motion capture works better for these.
+- Do not touch the mouse or keyboard while the skill is working.
 
-## Dosyalar
+## Files
 
-| Dosya | İçerik |
+| File | Contents |
 |---|---|
-| `SKILL.md` | Ana talimatlar |
-| `references/modelleme.md` | Modelleme aşamaları |
-| `references/animasyon.md` | Animasyon aşamaları |
-| `references/kisayollar.md` | Blender kısayolları |
+| `SKILL.md` | Main instructions |
+| `references/modeling.md` | Modeling stages |
+| `references/animation.md` | Animation stages |
+| `references/shortcuts.md` | Blender shortcuts |

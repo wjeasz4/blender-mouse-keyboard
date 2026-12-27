@@ -1,59 +1,59 @@
 ---
-name: blender-mouse-klavye
-description: "Blender'ı mouse ve klavyeyle kullanarak 3D model ve animasyon yapar, düzeltir. Karakter, bina, eşya, yürüme, saldırı, idle, kamera işlerinde; sonuç kaba veya robotik göründüğünde de kullan."
+name: blender-mouse-keyboard
+description: "Creates and fixes 3D models and animations in Blender using mouse and keyboard. Use for characters, buildings, props, walk cycles, attacks, idles and camera moves, or when a result looks crude or robotic."
 ---
 
-# Blender: mouse ve klavye ile modelleme ve animasyon
+# Blender: modeling and animation with mouse and keyboard
 
-Blender'ı bir insan gibi arayüzden kullan. Bu skill bilgisayar kontrolü (ekran görüntüsü, tıklama, tuş) ister. Yoksa bunu kullanıcıya söyle ve dur. Kullanıcı izin vermeden Python veya Blender MCP'ye geçme. Arayüzle çok uzun sürecek bir iş çıkarsa bunu söyle ve seçimi ona bırak.
+Use Blender through its interface, like a person would. This skill needs computer use (screenshots, clicks, key presses). If it is not available, tell the user and stop. Do not switch to Python or Blender MCP without the user's permission. If a job would take very long through the interface, say so and let the user choose.
 
-Temel kural: yap, bak, düzelt. Ekran görüntüsüne bakmadan hiçbir aşamaya bitti deme.
+Core rule: do, look, fix. Never call a stage done without looking at a screenshot.
 
-Kullanıcıyla sade bir dille konuş ve aşama aşama ilerle.
+Reply in the user's language, in plain words, one stage at a time.
 
-## Hangi dosyayı oku
+## Which file to read
 
-- Her işte: `references/kisayollar.md`
-- Model yapılacaksa: `references/modelleme.md`
-- Animasyon yapılacaksa: `references/animasyon.md`
-- İkisi de isteniyorsa önce modeli bitir, sonra iskeleti (rig) kur, en son animasyona geç.
+- Every job: `references/shortcuts.md`
+- Modeling: `references/modeling.md`
+- Animation: `references/animation.md`
+- If both are needed, finish the model first, then build the rig, then animate.
 
-## Başlangıç
+## Getting started
 
-1. Blender için ekran erişimi iste. Kullanıcıya çalışırken mouse ve klavyeye dokunmamasını söyle.
-2. Ekran görüntüsü al. Sürümü, açık dosyayı, modu ve panelleri not et.
-3. Açık dosyada iş varsa File > Save As ile yeni adla kopya kaydet. Kullanıcının nesnelerini silme, orijinal dosyanın üstüne yazma.
-4. Arayüz dilini kontrol et. Menü adları İngilizce değilse karşılığını ekrandan bul.
-5. Eksikse tek soruda sor: ne yapılacak, hangi stil, nerede kullanılacak, referans görsel var mı.
+1. Request screen access to Blender. Ask the user not to touch the mouse or keyboard while you work.
+2. Take a screenshot. Note the version, open file, mode and panels.
+3. If the open file contains work, save a copy under a new name with File > Save As. Do not delete the user's objects or overwrite the original file.
+4. Check the interface language. If menus are not in English, find the matching names on screen.
+5. If something is missing, ask in a single question: what to make, which style, where it will be used, and whether there is a reference image.
 
-## Arayüzü güvenilir kullanma
+## Using the interface reliably
 
-- Kısayol, imlecin altındaki panele gider. Tuşa basmadan önce imleci doğru panelin üstüne getir.
-- Fareyle göz kararı sürükleme, sayı yaz: `G` `Z` `1.5` `Enter`.
-- Kesin konum, dönüş ve boyut için `N` panelindeki alanlara çift tıkla, değeri yaz, `Enter`.
-- Komutu bulamazsan `F3` ile adını ara. Menülerde kaybolmaktan hızlıdır.
-- Son işlemin ayarını sol alttaki panelden veya `F9` ile değiştir.
-- Küçük panelde çalışma: imleci panele getir, `Ctrl+Space` ile büyüt, işin bitince aynı tuşla küçült.
-- Tıklamadan önce hedefi yakınlaştırılmış görüntüde doğrula.
-- Yanlış mod en sık hatadır. Her aşamada sol üstteki moda bak: Object, Edit, Pose.
-- Her 2-3 işlemden sonra ekran görüntüsü al. Yanlışsa hemen `Ctrl+Z`.
-- Aynı işlem iki kez başarısız olursa tekrarlama, menüden başka yol dene.
-- Her aşama sonunda `Ctrl+S` ile kopyayı kaydet.
+- Shortcuts go to the panel under the cursor. Move the cursor over the right panel before pressing a key.
+- Do not drag by eye. Type numbers: `G` `Z` `1.5` `Enter`.
+- For exact location, rotation and scale, double-click the fields in the `N` panel, type the value and press `Enter`.
+- If you cannot find a command, search for it with `F3`. This is faster than hunting through menus.
+- Adjust the last operation in the bottom-left panel or with `F9`.
+- Do not work in a tiny panel: hover over it and press `Ctrl+Space` to enlarge it. Press it again when done.
+- Confirm small targets in a zoomed screenshot before clicking.
+- Being in the wrong mode is the most common mistake. Check the mode at the top left: Object, Edit or Pose.
+- Take a screenshot every 2-3 operations. If something is wrong, press `Ctrl+Z` right away.
+- If the same action fails twice, stop repeating it and try another route through the menus.
+- Save the copy with `Ctrl+S` after every stage.
 
-## Kalite döngüsü
+## Quality loop
 
-Her aşamadan sonra:
+After every stage:
 
-1. Görüntü al. Modelde birkaç açıdan, animasyonda birkaç kareden.
-2. En önemli 3 sorunu yaz.
-3. Düzelt ve aynı açıdan veya kareden tekrar bak.
-4. En fazla 3 tur yap. Sorun sürüyorsa açıkça söyle ve hazır model veya hazır hareket öner.
+1. Capture it: several angles for a model, several frames for an animation.
+2. Write down the 3 most important problems.
+3. Fix them and look again from the same angles or frames.
+4. Do at most 3 rounds. If problems remain, say so plainly and suggest a ready-made model or motion.
 
-## Sınırlar
+## Limits
 
-- Serbest elle sculpt ve gerçekçi insan, yüz, hayvan bu yöntemle zayıf olur. Baştan söyle. Hazır model veya mocap alıp düzenlemeyi öner.
-- Hazır dosyada lisansı kontrol et. Hesap açma, ödeme ve şifre girme işlerini kullanıcı yapar. Dosya indirmeden önce sor.
+- Freehand sculpting and realistic humans, faces and animals come out weak with this method. Say so at the start and suggest editing a ready-made model or motion capture.
+- Check the license of ready-made files. The user handles account creation, payments and passwords. Ask before downloading files.
 
-## Teslim
+## Delivery
 
-Yeni adla kaydet. Ne yapıldığını, dosyanın yerini ve kalan kusurları kısaca söyle.
+Save under a new name. Briefly state what was done, where the file is and which flaws remain.
