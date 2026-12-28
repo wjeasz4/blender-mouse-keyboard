@@ -15,9 +15,11 @@ import math
 import os
 import random
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 import hair as hairdo
@@ -377,9 +379,12 @@ def _only(ob):
 
 
 def _drop(ob, faces=None, verts=None):
-    """Delete in edit mode, which keeps face shapes, weights and UVs."""
+    """Delete in edit mode, which keeps face shapes, weights and UVs. Returns the old numbers of the vertices that stay."""
     if not faces and not verts:
-        return
+        return np.arange(len(ob.data.vertices))
+    if "was" in ob.data.attributes:
+        ob.data.attributes.remove(ob.data.attributes["was"])
+    ob.data.attributes.new("was", "INT", "POINT").data.foreach_set("value", np.arange(len(ob.data.vertices), dtype=np.int32))
     _only(ob)
     me = ob.data
     for coll in (me.vertices, me.edges, me.polygons):
@@ -394,6 +399,10 @@ def _drop(ob, faces=None, verts=None):
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.mesh.delete_loose()
     bpy.ops.object.mode_set(mode="OBJECT")
+    was = np.empty(len(me.vertices), np.int32)
+    me.attributes["was"].data.foreach_get("value", was)
+    me.attributes.remove(me.attributes["was"])
+    return was
 
 
 def _co(data):
@@ -535,6 +544,26 @@ def _age(years):
     return .5 + (y - 25) / 130 if y >= 25 else .1875 + (y - 10) / 48
 
 
+def _under(inner, outer, gap=.004):
+    """Push socks and boot shafts back under the trousers where they poke through."""
+    t = BVHTree.FromPolygons([v.co.copy() for v in outer.data.vertices], [tuple(q.vertices) for q in outer.data.polygons])
+    low = min(v.co.z for v in outer.data.vertices)
+    for v in inner.data.vertices:
+        if v.co.z < low + .008:
+            continue
+        hit, n, _, d = t.find_nearest(v.co, .03)
+        if hit is not None and (v.co - hit).dot(n) > -gap:
+            v.co = hit - n * gap
+    bm = bmesh.new()
+    bm.from_mesh(inner.data)
+    bmesh.ops.dissolve_degenerate(bm, dist=2e-4, edges=bm.edges)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_area() < 1e-9], context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context="EDGES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(inner.data)
+    bm.free()
+
+
 def _join(ob, *more):
     """Add meshes to ob, which keeps its name, parent and modifiers."""
     bpy.ops.object.select_all(action="DESELECT")
@@ -654,11 +683,7 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         ob.matrix_world = Matrix.Identity(4)
         ob.modifiers.clear()
         ob.data.materials.clear()
-    left = np.ones(len(base.data.vertices), bool)
-    left[list(gone)] = False
-    _drop(base, verts=gone)
-    if left.sum() != len(base.data.vertices):
-        raise RuntimeError("skin vertices were lost while removing hidden parts")
+    left = _drop(base, verts=gone)
     grown = [(w[left], s, c) for w, s, c in grown]
 
     lo, hi = 1e9, 0
@@ -695,12 +720,8 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
 
     if fantasy:
         parts["outfit"], cover = wardrobe.dress(base, arm, fantasy, colors, path + "_Armor", tag + "_Armor", size, [parts["shoes"]])
-        scalp = np.ones(len(base.data.vertices), bool)
-        scalp[list(cover)] = False
-        _drop(base, verts=cover)
-        if scalp.sum() != len(base.data.vertices):
-            raise RuntimeError("skin vertices were lost while removing hidden parts")
-        grown = [(w[scalp], s_, c_) for w, s_, c_ in grown]
+        left = _drop(base, verts=cover)
+        grown = [(w[left], s_, c_) for w, s_, c_ in grown]
 
     # Textures: skin, one opaque sheet, one see-through sheet.
     if not skin:
@@ -753,6 +774,9 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         for k, most in (("skin", 8500), ("outfit", 7000), ("shoes", 1000), ("eyes", 700), ("tongue", 150), ("hair", 3200), ("fur0", 2200), ("fur1", 1500)):
             if k in parts and not (k == "hair" and cut):
                 _reduce(parts[k], most)
+
+    if not fantasy:
+        _under(parts["shoes"], parts["outfit"])
 
     def merge(new, keys):
         obs = [parts[k] for k in keys if k in parts]

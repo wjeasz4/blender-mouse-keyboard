@@ -142,9 +142,9 @@ class Tailor:
         return BVHTree.FromPolygons(V, F)
 
     @staticmethod
-    def section(tree, c, side, front, n, reach):
+    def section(tree, c, side, front, n, reach, fixed=False):
         """Center and outer radius of a cross section, angle 0 = front, going to the left side."""
-        for _ in range(3):
+        for _ in range(1 if fixed else 3):
             r, D = [], []
             for i in range(n):
                 a = 2 * math.pi * i / n
@@ -157,7 +157,7 @@ class Tailor:
                 raise RuntimeError("no body in this section")
             mean = sum(good) / len(good)
             r = [q or mean for q in r]
-            c = c + sum((d * q for d, q in zip(D, r)), Vector()) / n
+            c = c if fixed else c + sum((d * q for d, q in zip(D, r)), Vector()) / n
         return c, np.array(r), D
 
     @staticmethod
@@ -327,17 +327,19 @@ class Tailor:
         C, R = [], []
         zs = [z0 + (z1 - z0) * j / (rows - 1) for j in range(rows)]
         for z in zs:
-            c, r, D = self.section(T, Vector((0, self.at("hips").y, z)), Vector((1, 0, 0)), Vector((0, -1, 0)), n, .5)
-            C.append(Vector((0, C[-1].y if C else c.y, z)))
+            c, r, D = self.section(T, Vector((0, C[-1].y if C else self.at("hips").y, z)), Vector((1, 0, 0)), Vector((0, -1, 0)), n, .5, fixed=bool(C))
+            C.append(Vector((0, c.y, z)))
             R.append(r + gap)
         R = np.array(R)
         R = (R + np.roll(R[:, ::-1], 1, 1)) / 2
         for j in range(1, rows):                              # cloth hangs: never narrower than above
             R[j] = np.maximum(R[j], R[j - 1] * .995)
         R = self.even(R, 14)
+        clear = R.copy()                                      # folds may not cut into what is underneath
         t = np.linspace(0, 1, rows)[:, None]
         a = 2 * math.pi * np.arange(n) / n
         R = R * (1 + flare * t) + folds * t ** .7 * (np.sin(a * 9 + .7) + .6 * np.sin(a * 14 + 2) - .3)[None]
+        R = np.maximum(R, clear)
         cols = [i for i in range(n)]
         P = [[C[j] + D[i] * float(R[j, i]) for i in cols] for j in range(rows)]
         hx = abs(self.at("thigh.L").x)
@@ -523,7 +525,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
     if style == "knight":
         for s in "LR":
             t.limb("cuisse", f"thigh.{s}", .45, .88, .012, "metal", "trim")
-        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .008, .10, "cloth", "trim")
+        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .013, .10, "cloth", "trim")
         hipb = {"hips": 1}
         for i in range(2):
             t.skirt("fauld", waist - .015 * H - i * .035 * H, waist - .065 * H - i * .035 * H, .016 - .004 * i, .05, "metal", "trim", rows=3, n=30, folds=0, bones=hipb)
