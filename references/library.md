@@ -49,7 +49,7 @@ vehicles.finish(root, "car")
 
 Options: truck `box=True`, ship `sails`, `guns`. Every moving part is a child object with its pivot at the hub or hinge (`Wheel_FL`, `Door_L`, `Steering`, `Tailgate`, `Propeller`, `Rudder`, `Hatch` ...). `unity/BlendsmithVehicle.cs` rolls the wheels with the distance covered, steers, and opens doors by name. It does not drive: physics stays with the user's game. The front is -Y in Blender and +Z in Unity.
 
-The check reports a few FLICKER lines at door gaps and ship windows. They are hidden seams; leave them unless you see them.
+A FLICKER line names the two materials, e.g. `Car (chrome)`: fix it.
 
 ## Medieval village
 

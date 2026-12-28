@@ -22,7 +22,7 @@ STYLES = {
 }
 
 
-def strands(w, h, color, curl=0.0, root=.06, seed=2):
+def strands(w, h, color, curl=0.0, root=.06, seed=2, thin=.0):
     """Four different locks side by side, root at the top. Returns color+alpha and a height image."""
     rng = np.random.default_rng(seed)
     out, high = np.zeros((h, w, 4), np.float32), np.zeros((h, w), np.float32)
@@ -33,13 +33,13 @@ def strands(w, h, color, curl=0.0, root=.06, seed=2):
     t = 1 - (np.arange(h, dtype=np.float32) + .5) / h        # 0 at the root (top row), 1 at the tip
     for c in range(n):
         mid = (c + .5) * cw
-        for s in range(64):
+        for s in range((44 if w > 300 else 22) if thin else 110 if w > 700 else 80):
             u = rng.uniform(-1, 1)
-            end = rng.uniform(.55, 1) * (1 - .15 * abs(u) ** 2)
+            end = (1 - .62 * rng.random() ** 1.7) * (1 - .18 * abs(u) ** 2)      # no two hairs end at the same height
             gather = 1 - .55 * t ** 1.8                      # locks narrow towards the tip
             path = mid + cw * .43 * (u * gather + .05 * np.sin(t * rng.uniform(3, 8) + rng.uniform(0, 6)) + curl * .16 * np.sin(t * 16 + u * 2) * t)
-            thick = rng.uniform(.008, .020) * cw * np.clip((end - t) / .25, 0, 1) ** .6 * (.75 + .25 * np.clip(t / .1, 0, 1))
-            tone = rng.uniform(.72, 1.28) * (.82 + .18 * np.clip(t / .3, 0, 1))
+            thick = (thin or rng.uniform(.006, .015)) * cw * np.clip((end - t) / .25, 0, 1) ** .6 * (.75 + .25 * np.clip(t / .1, 0, 1))
+            tone = rng.uniform(.62, 1.38) * (.82 + .18 * np.clip(t / .3, 0, 1))
             lo, hi = int(max(0, mid - cw / 2)), int(min(w, mid + cw / 2))
             d = np.abs(x[None, lo:hi] - path[:, None]) / np.maximum(thick[:, None], .05)
             a = np.clip((1.3 - d) * 1.8, 0, 1) * ((t < end) * np.clip((t - rng.uniform(-root, root)) / .012, 0, 1))[:, None]
@@ -126,13 +126,13 @@ def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0,
     for r, (p, n) in enumerate(roots):
         k = max(0, min(1, (p.z - C.z) / (top_z - C.z)))
         edge = min(1, math.sqrt(((rim - np.array(p)) ** 2).sum(1).min()) / .022)
-        long = (S["side"] + (S["top"] - S["side"]) * k ** .8) * rng.uniform(.8, 1.15) * (.62 + .38 * edge)
+        long = (S["side"] + (S["top"] - S["side"]) * k ** .8) * rng.uniform(.72 if seg == 10 else .8, 1.15) * (.62 + .38 * edge)
         d = _field(style, p, n, C, R, rng)
         jitter = Vector(rng.normal(0, S["wild"], 3))
         d = (d + jitter)
         d = (d - n * d.dot(n)).normalized()
         lift = S["lift"] * (.35 + .65 * edge) * rng.uniform(.6, 1.3)
-        q = p + n * .0006
+        q = p + n * .0006 - (d * rng.uniform(0, .010) if style in ("part", "bob", "long") else Vector())      # the parting is a line, not a stripe
         go = (d + n * lift * 1.6).normalized()
         wide = S["width"] * min(2.4, amount ** -.6) * rng.uniform(.75, 1.2) * (.45 + .55 * edge)
         u0 = X + W * (int(rng.integers(4)) + .04) / 4
@@ -251,6 +251,14 @@ def _rim(faces):
     return sorted({i for e, c in count.items() if c == 1 for i in e})
 
 
+def bumps(high):
+    """Normal map of painted strands."""
+    dx = (np.roll(high, -1, 1) - np.roll(high, 1, 1)) * 1.1
+    nm = np.stack([-dx, np.zeros_like(dx), np.ones_like(dx)], -1)
+    nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
+    return np.concatenate([nm * .5 + .5, np.ones((*dx.shape, 1), np.float32)], -1)
+
+
 def _paint(sheet, rect, color, style):
     """Painted strands go into the shared see-through sheet."""
     S, (X, Y, W, H) = STYLES[style], rect
@@ -258,8 +266,5 @@ def _paint(sheet, rect, color, style):
     x, y, ww, hh = round(X * N), round(Y * N), round(W * N), round(H * N)
     img, high = strands(ww, hh, color, 1.0 if style == "curly" else 0, .05 if S["top"] > .13 else .09)
     sheet.c[y:y + hh, x:x + ww] = img
-    dx = (np.roll(high, -1, 1) - np.roll(high, 1, 1)) * 1.1
-    nm = np.stack([-dx, np.zeros_like(dx), np.ones_like(dx)], -1)
-    nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
-    sheet.nm[y:y + hh, x:x + ww, :3] = nm * .5 + .5
+    sheet.nm[y:y + hh, x:x + ww] = bumps(high)
     sheet.m[y:y + hh, x:x + ww, 3] = .46

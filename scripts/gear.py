@@ -401,7 +401,7 @@ def greathelm(m, s):
     cut += [k.cyl("c", .0032, .3, (sg * s.w * (.28 + .2 * i), -s.d + .15, -s.c * (.42 + .15 * j)), (90, 0, 0), sides=6) for sg in (-1, 1) for i in range(3) for j in range(3)]
     f = s.d * 1.05
     return [_cut(body, *cut), k.box("bar", (.022, .012, s.c * 1.5 + s.t * .5), (0, -f - .001, -s.c * 1.06), m=m.gold, bevel=.003, segs=2),
-            *[k.box("bar", (s.w * .95, .0115, .018), (sg * s.w * .42, -f + .008, .012), (0, 0, sg * 17), m=m.gold, bevel=.003, segs=2) for sg in (-1, 1)],
+            *[k.box("bar", (s.w * .95, .0115, .018), (sg * s.w * .42, -f + .008, .012 + .001 * sg), (0, 0, sg * 17), m=m.gold, bevel=.003, segs=2) for sg in (-1, 1)],
             _band(s, s.t * .60, s.t * .60 + .013, 1.005, m.steel), _band(s, -s.c * 1.12, -s.c * 1.12 + .012, 1.032, m.steel)]
 
 
@@ -471,7 +471,7 @@ def horned(m, s):
 @piece("crown", "head")
 def crown(m, s):
     n, z = 40, s.t * .34
-    P = [_band(s, z, z + .030, 1.02, m.gold, .004), _band(s, z - .003, z + .004, 1.017, m.gold, .007), _band(s, z + .027, z + .034, 1.017, m.gold, .007)]
+    P = [_band(s, z, z + .030, 1.02, m.gold, .004)] + [_band(s, q - .0035, q + .0035, 1.010, m.gold, .0095) for q in (z, z + .030)]
     for i in range(8):
         a = 2 * math.pi * i / 8
         p, big = ((s.w * 1.02 + .0010) * math.sin(a), -(s.d * 1.02 + .0010) * math.cos(a), z + .0315), i % 2 == 0

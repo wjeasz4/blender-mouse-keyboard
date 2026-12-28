@@ -176,7 +176,7 @@ WIDE = {"ik_foot.L@loc": (.03, -.12, 0), "ik_foot.R@loc": (-.03, .11, 0), "ik_fo
 GUARD = {**WIDE, "hips@loc": (0, 0, -.045), "hips": (4, 0, -22), "spine": (4, 0, -4), "chest": (4, 0, -4), "head": (-6, 0, 26), **_over(-.055, -.20, .60, (.12, -.45, 1), (0, -1, -.45))}
 CLIPS = {
     "Bow_Aim": ({1: {**_side(72), **_bow(1)}, 30: {**_side(72, spine=(-1, 0, -11.5)), **_bow(1)}, 60: {**_side(72), **_bow(1)}}, True),
-    "Bow_Shoot": ({1: {**_side(25), **_bow(0, low=1)}, 9: {**_side(60), **_bow(.0, low=.25)}, 14: {**_side(68), **_bow(.05)}, 27: {**_side(72), **_bow(1)}, 38: {**_side(73), **_bow(1)},
+    "Bow_Shoot": ({1: {**_side(25), **_bow(0, low=1)}, 9: {**_side(36), **_bow(.0, low=.25)}, 14: {**_side(44), **_bow(.05)}, 27: {**_side(72), **_bow(1)}, 38: {**_side(73), **_bow(1)},
                    39: {**_side(73), **_bow(1), "string": 0}, 42: {**_side(76), **_bow(1.13), "string": 0}, 50: {**_side(72), **_bow(1.05, low=.1), "string": 0}, 66: {**_side(25), **_bow(0, low=1)}}, False),
     "Heavy_Idle": ({1: GUARD, 30: {**GUARD, "hips@loc": (0, 0, -.051), "chest": (5.5, 0, -4), **_over(-.055, -.20, .592, (.12, -.47, 1), (0, -1, -.47))}, 60: GUARD}, True),
     "Heavy_Strike": ({1: GUARD,
@@ -223,10 +223,20 @@ def moves(arm, *names):
                 v = mix(A.get(b, (0, 0, 0)), Z.get(b, (0, 0, 0)))
                 pose[b] = tuple(x * H for x in v) if b.endswith("@loc") else v
             rig._key(arm, f, pose)
+            near = Vector((0, 0, 0))                                  # short arms: bring the weapon closer instead of missing it
             for s in "RL":
                 if s in A or s in Z:
                     a, z = A.get(s) or Z[s], Z.get(s) or A[s]
                     g = [Vector(mix(x, y)) for x, y in zip(a, z)]
+                    g[0] = g[0] + near
+                    if s == "R":
+                        for _ in range(4):
+                            m = grip_at(arm, s, g[0] * H, *g[1:])
+                            if m < 1e-4:
+                                break
+                            step = (arm.pose.bones["upper_arm.R"].head / H - g[0]).normalized() * (m / H * 1.1)
+                            g[0] += step
+                            near += step if "string" in A or "string" in Z else step * 0
                     k = _ease(t) if s not in A else 1 - _ease(t) if s not in Z else 1
                     if k < 1:                                     # this hand only joins for a part of the clip
                         rig._key(arm, f, {f"upper_arm.{s}": (0, -6 if s == "L" else 6, 0), f"forearm.{s}": (-25, 0, 0), f"hand.{s}": (0, 0, 0)})

@@ -107,4 +107,4 @@ With `unity/BlenderModelsImporter.cs` in any `Editor` folder, files placed in a 
 
 Move the character at the `SPEED` printed by the build.
 
-**Live cape and hair:** `unity/BlendsmithSway.cs` on the character. It takes over the bones `cape*` and `hair_*` after the clip and lets them follow movement, turning and wind (`BlendsmithSway.globalWind`). It keeps the cape off the legs and the floor. A three-bone cape swings as a whole; it does not fold like real cloth. Call `ResetSway()` after a teleport.
+**Live cape and hair:** `unity/BlendsmithSway.cs` on the character. It takes over the bones `cape*` and `hair_*` after the clip and lets them follow movement, turning and wind (`BlendsmithSway.globalWind`). It keeps the cape off the legs and the floor. A cape is a net of bones (`cape<column>_<row>`) simulated as cloth: it folds, billows and rests on body and ground. `capeStiffness` 0.1 silk to 0.8 leather, `capeAir` wind caught. For a rider set `roundFloor = 0.17`, so the cape lies over the back of the horse. It is skipped while the character is not visible. Call `ResetSway()` after a teleport.

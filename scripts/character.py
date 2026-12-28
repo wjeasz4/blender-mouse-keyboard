@@ -246,11 +246,13 @@ def make(name="Hero", height=1.7, head=.2, leg=None, build="normal", skin="#e3a9
             P.append((k.ball("knee", (.07 * H, .06 * H, .075 * H), (kn.x, kn.y - .022 * H, kn.z), m=metal, sides=8), "shin." + s))
     if c.get("cape"):
         cw, cd = (wa * 1.06, dep * 1.3) if outfit == "armor" else (wa, dep)
-        o = _sheet("cape", 14, 9, lambda u, q: (
+        hang = lambda u, q: (
             cw * (.86 + .62 * q) * math.sin(u * 1.15) / math.sin(1.15) if q else cw * .86 * u,
             cd * (1.12 + .8 * q ** 1.3) + .014 * H - abs(u) ** 2.2 * cd * (1.15 - .25 * q) + .016 * H * q * math.cos(u * 11),
-            neck - .004 * H - abs(u) ** 2 * .02 * H - (neck - hip * .3) * q), .008 * H, k.mat("cape", c["cape"]))
-        P.append((o, ["chest", "spine", "hips"]))
+            neck - .004 * H - abs(u) ** 2 * .02 * H - (neck - hip * .3) * q)
+        o = _sheet("cape", 12, 9, hang, .008 * H, k.mat("cape", c["cape"]))
+        import wardrobe
+        P.append((o, wardrobe.cloth(arm, [[Vector(hang(i / 6 - 1, j / 9)) for i in range(13)] for j in range(10)], 1, (2, 2))))   # real cloth: rig.drape()
         for x in (-1, 1):
             P.append((k.ball("clasp", (.035 * H,) * 3, (x * wa * .74, -dep * .72, neck - .04 * H), m=gold, sides=8), "chest"))
     if extra:

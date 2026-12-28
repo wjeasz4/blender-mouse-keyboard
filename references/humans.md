@@ -40,7 +40,7 @@ arm = h.make("Knight", outfit="knight", colors={"cape": "#1f3a6e", "cloth": "#1f
 
 `scripts/wardrobe.py` measures the body and builds the outfit around it, so any age, build and gender fits. Colors: `cloth`, `pants`, `metal`, `trim`, `leather`, `cape`; `rust` 0 to 1; `cape=None` leaves the cape out (the hood of ranger and mage uses its color, so give those a cape). The six others are in `scripts/outfits.py`; a new outfit is one function there, made of the same pieces: `shell` (cloth grown from the skin), `torso`, `limb`, `dome`, `skirt`, `foot`, `cape`, `cord`.
 
-The cape has three bones. `rig.clip`, `rig.walk` and the ready-made clips call `rig.drape`, which keeps the cloth clear of the legs and the floor. If you key a clip by hand, call `g.drape(arm, action)` at the end. Every fantasy character has a fourth material, `<path>_Armor_baked`, and takes about 50 seconds to build because the armor is baked. Look at a raised knee and at the armpits: that is where cloth pokes through first.
+The cape is real cloth on a net of 9 by 6 bones (stylized capes: 7 by 4). `rig.clip`, `rig.walk` and the ready-made clips call `rig.drape`, which simulates it over body and ground and takes 1 to 5 seconds per clip. If you key a clip by hand, call `g.drape(arm, action, wind=(0, 0, 0))` at the end. Every fantasy character has a fourth material, `<path>_Armor_baked`, and takes about 50 seconds to build because the armor is baked. Look at a raised knee and at the armpits: that is where cloth pokes through first.
 
 ## Judging a face
 
@@ -51,9 +51,9 @@ The review sheet shows the whole body, where a face is 40 pixels high. Always re
 - `mobile=True` is the version for phones: about 25,000 triangles up close, 9,000 and 4,000 farther away, 1024 px textures, still with all face shapes. Use it unless the user wants close-ups on a strong device.
 - Without it, `<name>_LOD0` has 35,000 to 67,000 triangles, `_LOD1` about 40 % and `_LOD2` about 13 % of that. Unity makes a LOD Group from the names. The face shapes exist only on LOD0.
 - Use LOD0 for one or two people close to the camera. For crowds, delete LOD0 and use the others.
-- `size=1024` makes textures four times lighter; good for anything not seen in close-up. A full beard adds about 16,000 triangles, a short one about 8,000.
+- `size=1024` makes textures four times lighter; good for anything not seen in close-up. A full beard is about 9,000 triangles of single locks (3,000 with `mobile=True`), a short one about 8,000.
 - Three materials, five draw calls at LOD0; fantasy clothes add one of each.
 
 ## In Unity
 
-The importer makes hair cut-out and links the maps. `unity/BlendsmithFace.cs` goes on the character: automatic blinking and eye movement, `mood`, `talking`, and a mouth that follows the loudness of an `AudioSource`. That is mouth movement, not lip reading of words. The shapes have ARKit names, so face capture and lip-sync tools that use those names can drive them.
+The importer makes hair cut-out and links the maps. With `unity/BlendsmithSkin.shader` in the project it also gives every `*_Skin_baked` material a skin shader (Built-in and URP): soft reddish shadow edges and two layers of shine; `_Depth` and `_Oil` tune it. `unity/BlendsmithFace.cs` goes on the character: automatic blinking and eye movement, `mood`, `talking`, and a mouth that follows the loudness of an `AudioSource`. That is mouth movement, not lip reading of words. The shapes have ARKit names, so face capture and lip-sync tools that use those names can drive them.

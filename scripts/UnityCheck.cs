@@ -96,10 +96,10 @@ public static class UnityCheck
     // The live hair and cape: standing, running, side wind, just stopped.
     static void Sway(GameObject go, string name, Bounds b, AnimationClip[] clips)
     {
-        if (!go.GetComponentsInChildren<Transform>().Any(t => t.name == "cape1" || t.name.StartsWith("hair_"))) return;
+        if (!go.GetComponentsInChildren<Transform>().Any(t => t.name == "cape0_1" || t.name.StartsWith("hair_"))) return;
         var s = go.AddComponent<BlendsmithSway>();
         s.Find();
-        var tips = go.GetComponentsInChildren<Transform>().Where(t => t.name == "cape3" || t.name.StartsWith("hair_") && t.childCount == 0).ToArray();
+        var tips = go.GetComponentsInChildren<Transform>().Where(t => t.name.StartsWith("cape") && t.childCount == 0 || t.name.StartsWith("hair_") && t.childCount == 0).ToArray();
         var run = clips.FirstOrDefault(c => c.name == "Run") ?? clips.FirstOrDefault(c => c.name == "Jog") ?? clips.FirstOrDefault(c => c.name == "Walk");
         var idle = clips.FirstOrDefault(c => c.name == "Idle") ?? run;
         Bounds bb = b; bb.Expand(b.size.y * .3f);
@@ -201,12 +201,12 @@ public static class UnityCheck
     // Extra bones are easily lost when a clip becomes humanoid, so measure that the cape still moves.
     static void Cape(GameObject go, AnimationClip clip, string name)
     {
-        var c = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "cape3") ?? go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name.StartsWith("hair_") && x.name.EndsWith("_2"));
+        var c = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "cape4_3") ?? go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name.StartsWith("hair_") && x.name.EndsWith("_2"));
         if (!c) return;
         Rest();
         var still = c.localRotation; float most = 0;
         for (int i = 0; i <= 20; i++) { Sample(go, clip, clip.length * i / 20f * .999f); most = Mathf.Max(most, Quaternion.Angle(still, c.localRotation)); }
-        Say((most < 1 ? "WARN " + name + ": " : "") + $"{(c.name == "cape3" ? "CAPE" : "HAIR")} {clip.name} swings {most:F0} degrees");
+        Say((most < 1 ? "WARN " + name + ": " : "") + $"{(c.name == "cape4_3" ? "CAPE" : "HAIR")} {clip.name} swings {most:F0} degrees");
     }
 
     static void Sample(GameObject go, AnimationClip clip, float t)

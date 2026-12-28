@@ -177,21 +177,21 @@ def eagle(b, s, tris, size, fur=True):
         for i in range(11):
             t = (i + .3) / 11
             a = math.radians(88 - 6 * t)
-            b.add(_feather(b, fold(W[1].lerp(W[2], t)) + up * (.001 * (i % 2)) * s, fold(Vector((math.cos(a), math.sin(a), 0))), up, .30 * s, .066 * s, "quill"), w2)
+            b.add(_feather(b, fold(W[1].lerp(W[2], t)) + up * (.0011 * (i % 4)) * s, fold(Vector((math.cos(a), math.sin(a), 0))), up, .30 * s, .066 * s, "quill"), w2)
         for i in range(6):
             t = (i + .4) / 6
-            b.add(_feather(b, fold(W[0].lerp(W[1], t)) + up * .003 * s, fold(Vector((.10 - .1 * t, 1, -.05))), up, (.23 + .06 * t) * s, .070 * s, "quill"), w1)
-        for row, (ln, dz, m, wd) in enumerate(((.17, .014, "covert", .060), (.10, .022, "coat", .052))):
+            b.add(_feather(b, fold(W[0].lerp(W[1], t)) + up * (.003 + .0011 * (i % 3)) * s, fold(Vector((.10 - .1 * t, 1, -.05))), up, (.23 + .06 * t) * s, .070 * s, "quill"), w1)
+        for row, (ln, dz, m, wd) in enumerate(((.17, .014, "covert", .060), (.10, .0245, "coat", .052))):
             for bn, A, B_, n, a0, a1 in ((w1, W[0], W[1], 5, 86, 88), (w2, W[1], W[2], 8, 88, 78), (w3, W[2], W[3], 7, 74, 22)):
                 for i in range(n):
                     t = (i + .5) / n
                     a = math.radians(a0 + (a1 - a0) * t)
-                    b.add(_feather(b, fold(A.lerp(B_, t)) + up * dz * s + Vector((0, -.012 * s, 0)), fold(Vector((math.cos(a), math.sin(a), -.03))), up, ln * s * (1 if bn != w3 else 1.05), wd * s, m, .10), bn)
+                    b.add(_feather(b, fold(A.lerp(B_, t)) + up * (dz + .0011 * (i % 3)) * s + Vector((0, -.012 * s, 0)), fold(Vector((math.cos(a), math.sin(a), -.03))), up, ln * s * (1 if bn != w3 else 1.05), wd * s, m, .10), bn)
     d0 = (V(0, .40, .16) - V(0, .16, .34)).normalized()
     nt = Vector((0, .6, .8))
     for i in range(11):
         t = i / 10 * 2 - 1
-        b.add(_feather(b, V(.028 * t, .17, .335 + .012 * (1 - abs(t))), d0 + Vector((t * .30, 0, 0)), nt, (.31 - .03 * abs(t)) * s, .066 * s, "white", .03), "tail1")
+        b.add(_feather(b, V(.028 * t, .17, .335 + .012 * (1 - abs(t)) + (.0012 if t > 0 else 0)), d0 + Vector((t * .30, 0, 0)), nt, (.31 - .03 * abs(t)) * s, .066 * s, "white", .03), "tail1")
     bk = b.m("beak", .35)
     b.add(k.limb("beak", R((0, -.205, .795, .030), (0, -.245, .797, .026), (0, -.280, .785, .0175), (0, -.296, .760, .008), (0, -.294, .745, .002)), bk, 12, 12, flat=1.1), "head")
     b.add(k.limb("lower", R((0, -.205, .775, .020), (0, -.245, .770, .014), (0, -.272, .764, .005)), bk, 10, 6, flat=.6), "head")

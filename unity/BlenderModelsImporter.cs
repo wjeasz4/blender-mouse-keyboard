@@ -3,6 +3,7 @@
 //  - characters become Humanoid, other rigs Generic
 //  - clips get clean names, loops loop, and root motion is baked so planted feet stay planted
 //  - hair, fur, beards and lashes (materials ending in _hair) become cut-out, _glass becomes see-through
+//  - human skin gets the shader Blendsmith/Skin if BlendsmithSkin.shader is in the project
 //  - palette textures stay crisp, normal maps are marked as normal maps
 #if UNITY_EDITOR
 using System.IO;
@@ -146,6 +147,15 @@ public class BlenderModelsImporter : AssetPostprocessor
         m.renderQueue = 3000;
     }
 
+    // The skin shader may arrive after the people, or together with them.
+    static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+    {
+        if (!imported.Any(p => p.EndsWith("/BlendsmithSkin.shader"))) return;
+        foreach (string p in AssetDatabase.FindAssets("t:Model").Select(AssetDatabase.GUIDToAssetPath).Distinct())
+            if (p.Contains("/BlenderModels/") && AssetDatabase.LoadAllAssetsAtPath(p).Any(a => a is Material m && m.name.EndsWith("_Skin_baked") && m.shader.name != "Blendsmith/Skin"))
+                AssetDatabase.ImportAsset(p);
+    }
+
     // FBX cannot reference a metallic/smoothness map, so link the mask here.
     void OnPostprocessModel(GameObject root)
     {
@@ -164,6 +174,14 @@ public class BlenderModelsImporter : AssetPostprocessor
             if (!hair && !mat.name.EndsWith("_baked") || !mat.HasProperty("_MetallicGlossMap")) continue;
             var mask = Mask(mat.name.Substring(0, mat.name.LastIndexOf('_')));
             if (!mask) continue;
+            if (mat.name.EndsWith("_Skin_baked") && Shader.Find("Blendsmith/Skin") is Shader skin && skin.isSupported)
+            {
+                Texture color = mat.mainTexture, bump = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
+                mat.shader = skin;
+                mat.SetTexture("_MainTex", color); mat.SetTexture("_BumpMap", bump); mat.SetTexture("_MetallicGlossMap", mask);
+                mat.SetColor("_Color", Color.white);
+                continue;
+            }
             mat.SetTexture("_MetallicGlossMap", mask);
             mat.EnableKeyword("_METALLICGLOSSMAP");       // Built-in
             mat.EnableKeyword("_METALLICSPECGLOSSMAP");   // URP

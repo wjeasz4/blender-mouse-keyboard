@@ -188,7 +188,7 @@ def car(s, taxi=False):
     for sg in (-1, 1):
         d = k.cut(k.copy(body, name="door"), slab("d", D, sg * .62, sg * 1.0, trim), "INTERSECT")
         body = k.cut(body, slab("d", grown(D, .007), sg * .61, sg * 1.0, trim))
-        g = k.cut(k.copy(glass, name="g"), slab("d", D, sg * .3, sg * 1.0, s.glass), "INTERSECT")
+        g = k.cut(k.copy(glass, name="g"), slab("d", grown(D, -.003), sg * .3, sg * 1.0, s.glass), "INTERSECT")
         glass = k.cut(glass, slab("d", grown(D, .004), sg * .3, sg * 1.0, s.glass))
         x = sg * .892
         doors.append((sg, [d, g, k.box("handle", (.022, .17, .030), (x, .22, .80), m=s.m("chrome"), bevel=.009, segs=2), k.box("panel", (.03, .95, .42), (sg * .775, -.16, .42), m=s.m("seat"), bevel=.012),
@@ -196,7 +196,7 @@ def car(s, taxi=False):
     P = [body, glass]
     # face and back
     P += [k.box("grille", (.86, .06, .125), (0, -2.095, .435), m=dark, bevel=.02, segs=2), k.box("bumper", (1.24, .12, .09), (0, -2.09, .285), m=trim, bevel=.03, segs=2), k.box("rbumper", (1.36, .16, .13), (0, 2.06, .33), m=trim, bevel=.03, segs=2)]
-    P += [k.box("bar", (.82, .07, .012), (0, -2.10, .455 + .032 * i), m=s.m("chrome"), bevel=.003) for i in range(3)]
+    P += [k.box("bar", (.82, .062, .012), (0, -2.104, .455 + .032 * i), m=s.m("chrome"), bevel=.003) for i in range(3)]
     for sg in (-1, 1):
         P += [k.ball("lampcase", (.36, .26, .155), (sg * .60, -1.965, .605), (0, 0, sg * 16), dark, 18), k.ball("lamp", (.31, .26, .115), (sg * .60, -1.985, .607), (0, 0, sg * 16), s.light("lamp"), 16),
               k.box("tail", (.34, .14, .12), (sg * .565, 2.045, .645), (0, 0, sg * 17), s.light("tail", 1.0), .03, 2), k.box("amber", (.10, .09, .05), (sg * .61, -2.035, .385), (0, 0, sg * -14), s.light("amber", .6), .015, 2),
@@ -246,14 +246,14 @@ def truck(s, box=False):
         cab = k.cut(cab, slab("w", W, sg * .6, sg * 1.3, trim))
         d = k.cut(k.copy(cab, name="door"), slab("d", D, sg * .85, sg * 1.3, trim), "INTERSECT")
         cab = k.cut(cab, slab("d", grown(D, .009), sg * .84, sg * 1.3, trim))
-        g = k.cut(k.copy(glass, name="g"), slab("d", D, sg * .6, sg * 1.3, s.glass), "INTERSECT")
+        g = k.cut(k.copy(glass, name="g"), slab("d", grown(D, -.003), sg * .6, sg * 1.3, s.glass), "INTERSECT")
         glass = k.cut(glass, slab("d", grown(D, .005), sg * .6, sg * 1.3, s.glass))
         doors.append((sg, [d, g, k.box("handle", (.03, .20, .035), (sg * 1.105, -2.05, 1.36), m=s.m("chrome"), bevel=.01, segs=2)] +
                       [k.tube("mirrorarm", [(sg * 1.06, -2.86, z), (sg * 1.30, -2.98, z)], .012, dark, 6) for z in (1.72, 2.12)] + [k.box("mirror", (.20, .06, .46), (sg * 1.32, -2.985, 1.69), m=dark, bevel=.02, segs=2), k.box("mirrorglass", (.165, .006, .40), (sg * 1.32, -2.95, 1.72), m=s.m("chrome"))]))
     P = [cab, glass, k.box("grille", (1.35, .07, .52), (0, -3.300, .92), m=dark, bevel=.03, segs=2), k.box("bumper", (2.22, .26, .28), (0, -3.30, .48), m=s.m("chrome"), bevel=.05, segs=2), k.box("step", (2.16, .40, .06), (0, -3.10, .42), m=steel)]
     P += [k.box("bar", (1.30, .08, .035), (0, -3.312, .97 + .10 * i), m=s.m("chrome"), bevel=.01) for i in range(5)]
     for sg in (-1, 1):
-        P += [k.lathe("lampring", [(.125, 0), (.135, .02), (.125, .06), (.10, .06)], (sg * .86, -3.265, 1.06), (90, 0, 0), s.m("chrome"), 20, smooth=40), k.ball("lamp", (.21, .10, .21), (sg * .86, -3.305, 1.06), m=s.light("lamp"), sides=16), k.box("amber", (.16, .06, .07), (sg * .86, -3.27, 1.25), m=s.light("amber", .6), bevel=.015),
+        P += [k.lathe("lampring", [(.125, 0), (.135, .02), (.125, .06), (.10, .06)], (sg * .86, -3.265, 1.06), (90, 0, 0), s.m("chrome"), 20, smooth=40), k.ball("lamp", (.21, .10, .21), (sg * .86, -3.305, 1.06), m=s.light("lamp"), sides=16), k.box("amber", (.16, .06, .07), (sg * .86, -3.29, 1.25), m=s.light("amber", .6), bevel=.015),
               k.box("rail", (.12, 6.0, .28), (sg * .40, .10, .69), m=dark), k.box("stepside", (.34, .46, .05), (sg * .97, -1.72, .50), m=steel, bevel=.01), k.box("tank", (.42, .85, .42), (sg * .80, -.55, .42), m=s.m("steel"), bevel=.09, segs=3),
               k.box("tail", (.26, .06, .11), (sg * .85, 3.24, .72), m=s.light("tail", 1.0), bevel=.015), k.box("flap", (.52, .02, .42), (sg * .86, 2.42, .24), m=dark)]
         for y in (ax[1],):
@@ -470,7 +470,7 @@ def ship(s, sails=True, guns=4):
     stern = k.prism("stern", [(-1.60, .85), (1.60, .85), (1.68, 2.3), (1.55, 3.15), (.7, 3.42), (-.7, 3.42), (-1.55, 3.15), (-1.68, 2.3)], .16, (0, 6.32, 0), m=wood, bevel=.04)
     P += [stern, k.tube("scroll", [(-1.55, 6.36, 3.18), (-.7, 6.36, 3.46), (.7, 6.36, 3.46), (1.55, 6.36, 3.18)], .07, gold, 8), k.box("ledge", (3.3, .18, .12), (0, 6.42, 1.28), m=gold, bevel=.03), k.box("ledge2", (3.3, .18, .10), (0, 6.42, 2.34), m=gold, bevel=.03)]
     for x in (-1.08, -.36, .36, 1.08):
-        P += [k.frame("wf", [(-.30, 0), (.30, 0), (.30, .84), (-.30, .84)], [(-.235, .065), (.235, .065), (.235, .775), (-.235, .775)], .16, (x, 6.42, 1.43), m=gold, bevel=.015), k.box("pane", (.48, .06, .72), (x, 6.42, 1.49), m=s.light("lamp", 1.2)), k.box("mull", (.03, .12, .74), (x, 6.43, 1.48), m=dark), k.box("mull", (.50, .12, .03), (x, 6.43, 1.84), m=dark)]
+        P += [k.frame("wf", [(-.30, 0), (.30, 0), (.30, .84), (-.30, .84)], [(-.235, .065), (.235, .065), (.235, .775), (-.235, .775)], .16, (x, 6.42, 1.43), m=gold, bevel=.015), k.box("pane", (.48, .06, .72), (x, 6.42, 1.49), m=s.light("lamp", 1.2)), k.box("mull", (.03, .12, .74), (x, 6.43, 1.48), m=dark), k.box("mull", (.50, .11, .03), (x, 6.43, 1.84), m=dark)]
     for sg in (-1, 1):
         P += [k.lathe("lantern", [(0, 0), (.10, .03), (.13, .10), (.15, .36), (.17, .40), (.05, .52), (0, .60)], (sg * 1.35, 6.45, 3.28), m=s.light("lamp", 2.0), sides=8), k.cyl("post", .035, .36, (sg * 1.35, 6.45, 2.98), m=iron, sides=8)]
         for i in range(5):

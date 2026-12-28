@@ -37,6 +37,9 @@ for ob in [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hi
     for n, t in ((loose, "loose vertices"), (zero, "zero-area faces"), (multi, "edges shared by 3+ faces")):
         if n:
             warn.append(f"{ob.name}: {n} {t}")
+    cut = {}
+    for t in bm.calc_loop_triangles():                                # real triangles: a face with a bite taken out of it covers less than it seems
+        cut.setdefault(t[0].face, []).append([q.vert for q in t])
     seen = set()
     for f0 in bm.faces:
         if f0 in seen:
@@ -51,13 +54,14 @@ for ob in [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hi
                     if g not in seen:
                         seen.add(g)
                         stack.append(g)
-        ids, vs, polys = {}, [], []
+        ids, vs, polys, tris = {}, [], [], []
         for f in faces:
             for v in f.verts:
                 if v not in ids:
                     ids[v] = len(vs)
                     vs.append(v.co.copy())
             polys.append([ids[v] for v in f.verts])
+            tris += [[ids[v] for v in t] for t in cut.get(f, ())]
         opened = sum(1 for f in faces for e in f.edges if len(e.link_faces) == 1)
         c = sum(vs, Vector()) / len(vs)
         vol = sum((p[0] - c).dot((p[i] - c).cross(p[i + 1] - c)) / 6
@@ -66,7 +70,8 @@ for ob in [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hi
         hi = Vector([max(v[i] for v in vs) for i in range(3)])
         if not opened and vol < 0:
             warn.append(f"{ob.name}: inside-out piece near {tuple(round(x, 2) for x in c)}")
-        islands.append(dict(layered=bool(ob.get("layered")), ob=ob.name, vs=vs, polys=polys, lo=lo, hi=hi, c=c, open=opened))
+        m = ob.data.materials[faces[0].material_index] if any(ob.data.materials) else None
+        islands.append(dict(mat=m.name if m else "?", layered=bool(ob.get("layered")), ob=ob.name, vs=vs, polys=polys, tris=tris, lo=lo, hi=hi, c=c, open=opened))
     bm.free()
 
 layered = [i for i in islands if i["layered"]]
@@ -114,7 +119,7 @@ if a.ground:
 # Coplanar overlapping faces that point the same way flicker in game.
 planes = defaultdict(list)
 for idx, i in enumerate(islands):
-    for q in i["polys"]:
+    for q in i["tris"]:
         p = [i["vs"][k] for k in q]
         nr = (p[1] - p[0]).cross(p[2] - p[0])
         if nr.length < 1e-9:
@@ -147,8 +152,8 @@ bad = {}
 for lst in planes.values():
     for x in range(len(lst)):
         for y in range(x + 1, len(lst)):
-            if lst[x][0] != lst[y][0] and overlap(lst[x][1], lst[y][1], lst[x][2]):
-                k = tuple(sorted((islands[lst[x][0]]["ob"], islands[lst[y][0]]["ob"])))
+            if lst[x][0] != lst[y][0] and abs((sum(lst[y][1], Vector()) / 3 - lst[x][1][0]).dot(lst[x][2])) < 0.0008 and overlap(lst[x][1], lst[y][1], lst[x][2]):
+                k = tuple(sorted(f"{q['ob']} ({q['mat']})" for q in (islands[lst[x][0]], islands[lst[y][0]])))
                 bad.setdefault(k, []).append(tuple(round(v, 2) for v in lst[x][1][0]))
 for (p, q), at in list(bad.items())[:10]:
     warn.append(f"FLICKER: {len(at)} coplanar overlap(s) between {p} and {q}, e.g. near {at[0]}")

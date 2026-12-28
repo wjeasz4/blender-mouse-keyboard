@@ -206,13 +206,26 @@ class _Sheet:
         return q
 
 
-def _skin(name, mhmat, path, size, base, grown):
+def _skin(name, mhmat, path, size, base, grown, region):
     tex = _mhmat(mhmat)
     col = _load(tex["diffusetexture"], size, size)
     dots = np.random.default_rng(4).random((size, size), np.float32)
     dots = np.clip((_blur(dots, 1) - .5) * 7 + .5, 0, 1)
+    skin_tone = col[..., :3].reshape(-1, 3)[::97]
+    skin_tone = float((skin_tone[skin_tone.max(1) > .1] @ np.array([.3, .59, .11], np.float32)).mean())
+    zone = {k: _blur(_paint(base, region[k], size), max(1, size // 256)) for k in ("flush", "oil", "pores", "face")}
+    zone["lips"] = _blur(_paint(base, region["lips"], size), max(1, size // 1024))
+    # Blood and pigment are never even: broad patches, small blotches, and redder cheeks, nose, ears and chin.
+    rng = np.random.default_rng(11)
+    cloud = lambda cell: _blur(_blur(np.repeat(np.repeat(rng.random((size // cell + 1,) * 2, np.float32), cell, 0), cell, 1)[:size, :size], cell // 2), cell // 2) - .5
+    f = max(1, size // 1024)
+    red = zone["flush"] * .15 + cloud(16 * f) * .10 + cloud(5 * f) * .07 * (.4 + zone["face"])
+    brown = cloud(24 * f) * .06 + cloud(3 * f) * .05
+    col[..., :3] *= 1 - (red[..., None] * np.array([.10, .95, .85], np.float32) + brown[..., None] * np.array([.6, .9, 1.2], np.float32))
     for w, style, color in grown:
         dark = FUR[style][2]
+        if style == "roots" and _rgb(color) @ np.array([.3, .59, .11], np.float32) > skin_tone * .8:
+            dark *= .15                                    # light hair does not darken the scalp, it would look like dust
         a = _paint(base, w, size)
         a = _blur(a * a * (3 - 2 * a), max(1, size // 700))[..., None] * dark * ((.65 + .35 * dots[..., None]) if style != "roots" else (.93 + .07 * dots[..., None]))
         col[..., :3] = col[..., :3] * (1 - a) + (_rgb(color) * .85 + col[..., :3] * .1) * a
@@ -222,16 +235,28 @@ def _skin(name, mhmat, path, size, base, grown):
     if "normalmaptexture" in tex:
         nm = _load(tex["normalmaptexture"], size, size)
     else:
-        # Pores and wrinkles are painted into the color; turn them into relief.
-        rng = np.random.default_rng(1).random((size, size), np.float32) - .5
-        pores = _blur(rng, 1) - _blur(rng, 3)
-        nm = _relief(np.clip(fine, -.06, .06) + pores * .02, 4 * size / 2048)
+        # Wrinkles are painted into the color; turn them into relief, then add pits, the fine net between them and lip lines.
+        rng = np.random.default_rng(1)
+        n0 = rng.random((size, size), np.float32) - .5
+        fx = max(1, round(size / 2048))
+        pit = _blur(n0, fx) - _blur(n0, 3 * fx)
+        pit = np.minimum(0, pit / pit.std() + .55)
+        n1 = rng.random((size, size), np.float32) - .5
+        line = lambda a, r: np.take(c := np.cumsum(np.concatenate([np.take(n1, range(-r, 0), a), n1], a), a), range(r, r + size), a) - np.take(c, range(size), a)
+        net = line(0, 5 * fx) + line(1, 5 * fx)
+        net = net / net.std()
+        ridge = line(0, 14 * fx)
+        ridge = _blur(ridge / ridge.std(), fx)
+        skinny = 1 - zone["lips"]
+        height = np.clip(fine, -.06, .06) * 1.1 + (pit * (.0035 + .012 * zone["pores"]) + net * .0028) * skinny + ridge * .016 * zone["lips"]
+        nm = _relief(height, 4 * size / 2048)
+        fine = fine + (pit * .035 * (.4 + zone["pores"])) * skinny
     mask = np.zeros_like(col)
     mask[..., 1] = 1
-    mask[..., 3] = np.clip(.40 + fine * 1.5, .25, .6)
+    mask[..., 3] = np.clip(.37 + .15 * zone["oil"] + .22 * zone["lips"] + cloud(8 * f) * .10 + fine * 1.5, .22, .68)
     q = textures.textured(name + "_baked", (_write(col, path, "_color"), _write(nm, path, "_normal", data=True), _write(mask, path, "_mask", True, True)))
     b = next(n for n in q.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    b.inputs["Subsurface Weight"].default_value = .12
+    b.inputs["Subsurface Weight"].default_value = .2
     b.inputs["Subsurface Radius"].default_value = (1, .3, .15)
     b.inputs["Subsurface Scale"].default_value = .012
     return q
@@ -285,7 +310,15 @@ def _regions(base):
     beard = ramp(top - z, -.004, .010) * ramp(z, 1.418, 1.436) * ramp(-y, .050, .062) * outside
     tache = ramp(z, 1.482, 1.488) * ramp(1.5015 - z, 0, .004) * ramp(.036 - x, 0, .010) * (y < -.138) * outside
     corner = ramp(x, .026, .030) * ramp(.052 - x, 0, .012) * ramp(1.500 - z, 0, .008) * ramp(z, 1.45, 1.46) * ramp(-y, .108, .118) * outside
-    return {"beard": np.maximum(np.maximum(beard, tache), corner), "moustache": tache, "scalp": scalp * 1.0}
+
+    def spot(p, r):
+        return np.exp(-((x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2) / r ** 2)
+    flush = np.clip(.75 * spot((.042, -.118, 1.512), .021) + .9 * spot((.0, -.166, 1.511), .013) + .9 * spot((.013, -.150, 1.507), .009) + .55 * ears + .35 * spot((0, -.150, 1.448), .016) + .30 * spot((.031, -.135, 1.560), .012), 0, 1)
+    oil = np.clip(spot((0, -.146, 1.600), .034) + 1.1 * spot((0, -.160, 1.525), .020) + .6 * spot((.031, -.137, 1.562), .012) + .7 * spot((0, -.150, 1.450), .014) + .4 * spot((.043, -.120, 1.525), .016), 0, 1)
+    pores = np.clip(spot((.018, -.150, 1.512), .024) + .8 * spot((.040, -.125, 1.505), .026) + .5 * spot((0, -.146, 1.600), .040) + .5 * spot((0, -.150, 1.450), .020), 0, 1)
+    face = ramp(z, 1.40, 1.44)
+    return {"beard": np.maximum(np.maximum(beard, tache), corner), "moustache": tache, "scalp": scalp * 1.0,
+            "flush": flush, "oil": oil, "pores": pores, "lips": lips * 1.0, "face": face, "chin": ramp(1.505 - z, 0, .055)}
 
 
 def _strands(size, layer, layers, color, seed=5):
@@ -371,6 +404,117 @@ def _fur(name, base, w, style, color, sheet, rect):
 
 
 # ---------- geometry ----------
+
+def _beard(name, base, w, style, color, sheet, rect, region, few=1.0):
+    """A long beard, lock by lock. Every lock moves with the skin under it, so it follows jaw and lips."""
+    me, rng = base.data, np.random.default_rng(3)
+    co = _co(me.vertices)
+    faces = [q for q in me.polygons if min(w[i] for i in q.vertices) > .12]
+    if not faces:
+        return None
+    H = co[:, 2].max() / 1.78
+    nr = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("normal", nr)
+    nr = nr.reshape(-1, 3)
+    solid = BVHTree.FromPolygons([Vector(c) for c in co], [tuple(q.vertices) for q in me.polygons if co[q.vertices[0]][2] > co[:, 2].max() * .75])
+    area = np.array([q.area for q in faces])
+    count = int(1500 * few)
+    at = [0, .22, .55, 1] if few >= 1 else [0, .4, 1]
+    X, Y, W, Hh = rect
+    vs, fs, us, ns, roots = [], [], [], [], []
+    for f in rng.choice(len(faces), count, p=area / area.sum()):
+        ids = list(faces[f].vertices)
+        b = rng.dirichlet([1] * len(ids))
+        p, n = Vector((b @ co[ids]).tolist()), Vector((b @ nr[ids]).tolist()).normalized()
+        thick, tache, low = float(b @ w[ids]), float(b @ region["moustache"][ids]), float(b @ region["chin"][ids])
+        side = 1 if p.x > 0 else -1
+        d = Vector((side * 1.3, -.25, -.55)) if tache > .3 else Vector((-side * .12 * low, -.30 * low, -1))
+        d = d + Vector(rng.normal(0, .16, 3))
+        long = (.0105 if tache > .3 else .010 + .026 * low ** 1.3) * (.45 + .55 * min(1, thick * 1.3)) * rng.uniform(.75, 1.2) * H
+        go = (d.normalized() + n * rng.uniform(.25, .6)).normalized()
+        wide = rng.uniform(.0045, .0075) * H * few ** -.4 * (.75 if tache > .3 else 1)
+        u0 = X + W * (int(rng.integers(4)) + .04) / 4
+        q, s0 = p - n * .0004, len(vs)
+        for i, t in enumerate(at):
+            hit, hn, _, _ = solid.find_nearest(q)
+            if i and hit is not None and (q - hit).dot(hn) < .0012 + .003 * t:
+                q = hit + hn * (.0012 + .003 * t)
+            across = go.cross(n)
+            across = across.normalized() if across.length > 1e-4 else Vector((1, 0, 0))
+            for e, sg in ((0, -1), (1, 1)):
+                vs.append(q + across * sg * wide * (1 - .35 * t) / 2)
+                ns.append((n + across * sg * .4 + Vector((0, 0, .25))).normalized())
+                us.append((u0 + e * W * .92 / 4, Y + Hh * (.99 - .97 * t)))
+                roots.append((ids, b))
+            if i < len(at) - 1:
+                q = q + go * long * (at[i + 1] - t)
+                go = (go + Vector((0, 0, -.55)) + Vector(rng.normal(0, .10, 3))).normalized()
+        fs += [(a, a + 1, a + 3, a + 2) for a in range(s0, s0 + 2 * len(at) - 2, 2)]
+    m = bpy.data.meshes.new(name)
+    m.from_pydata(vs, [], fs)
+    lay = m.uv_layers.new(name="UVMap")
+    for li, loop in enumerate(m.loops):
+        lay.data[li].uv = us[loop.vertex_index]
+    m.polygons.foreach_set("use_smooth", [True] * len(m.polygons))
+    m.normals_split_custom_set_from_vertices(ns)
+    ob = bpy.data.objects.new(name, m)
+    ob["locks"] = True
+    bpy.context.scene.collection.objects.link(ob)
+    n = max(len(r[0]) for r in roots)
+    I = np.array([r[0] + [r[0][0]] * (n - len(r[0])) for r in roots])
+    B = np.array([list(r[1]) + [0] * (n - len(r[1])) for r in roots], np.float32)[..., None]
+    vs = np.array([tuple(v) for v in vs], np.float32)
+    _set_shapes(ob, vs, {k: vs + ((c - co)[I] * B).sum(1) for k, c in _shapes(base).items()})
+    names = [g.name for g in base.vertex_groups]
+    for i, (ids, b) in enumerate(roots):
+        for j, q in zip(ids, b):
+            for g in me.vertices[j].groups:
+                (ob.vertex_groups.get(names[g.group]) or ob.vertex_groups.new(name=names[g.group])).add([i], float(g.weight * q), "ADD")
+    N = sheet.n
+    x, y, ww, hh = round(X * N), round(Y * N), round(W * N), round(Hh * N)
+    img, high = hairdo.strands(ww, hh, _rgb(color), .35, .03, 7, .016 if hh > 300 else .024)
+    sheet.c[y:y + hh, x:x + ww] = img
+    sheet.nm[y:y + hh, x:x + ww] = hairdo.bumps(high)
+    sheet.m[y:y + hh, x:x + ww, 3] = .34
+    return ob
+
+
+def _eyes(ob, sheet=None, rect=None):
+    """Shade under the upper lid, a dark ring around the iris, warm whites, and a cornea that catches the light.
+
+    Without a sheet only the shading of the surface is set: do that again after removing triangles."""
+    c = _co(ob.data.vertices)
+    n = len(c)
+    nr, dark, ring, white = np.zeros((n, 3)), np.zeros(n, np.float32), np.zeros(n, np.float32), np.zeros(n, np.float32)
+    for sg in (-1, 1):
+        s = c[:, 0] * sg > 0
+        lo, hi = c[s].min(0), c[s].max(0)
+        mid, r = (lo + hi) / 2, (hi[0] - lo[0]) / 2
+        mid[1] = hi[1] - r                                        # the front bulges, so measure from the back
+        d = (c[s] - mid) / r
+        side = np.hypot(d[:, 0], d[:, 2])                         # distance from the pupil, seen from the front
+        front = d[:, 1] < 0
+        dark[s] = np.clip((d[:, 2] - .10) / .38, 0, 1) * front + ~front
+        ring[s] = np.exp(-((side - .47) / .055) ** 2) * front
+        white[s] = np.clip((side - .47) / .08, 0, 1)
+        v = d / np.linalg.norm(d, axis=1, keepdims=True)
+        lens = np.stack([d[:, 0] * 1.55, -np.ones(len(d)), d[:, 2] * 1.55], 1)
+        lens /= np.linalg.norm(lens, axis=1, keepdims=True)
+        k = (np.clip((.56 - side) / .10, 0, 1) * front)[:, None]
+        v = v * (1 - k) + lens * k
+        nr[s] = v / np.linalg.norm(v, axis=1, keepdims=True)
+    ob.data.polygons.foreach_set("use_smooth", [True] * len(ob.data.polygons))
+    ob.data.normals_split_custom_set_from_vertices([tuple(v) for v in nr])
+    if not sheet:
+        return
+    N = sheet.n
+    x, y, w, h = [round(v * N) for v in rect]
+    draw = lambda v: _blur(_paint(ob, v, N)[y:y + h, x:x + w], max(1, N // 512))[..., None]
+    sheet.nm[y:y + h, x:x + w, :3] = (.5, .5, 1)                  # a wet eye is smooth: one clean highlight
+    px = sheet.c[y:y + h, x:x + w]
+    px[..., :3] *= 1 - draw(white) * np.array([.05, .13, .15], np.float32)
+    px[..., :3] *= (1 - .55 * draw(dark) * np.array([.85, 1, 1], np.float32)) * (1 - .45 * draw(ring))
+
 
 def _only(ob):
     bpy.ops.object.select_all(action="DESELECT")
@@ -685,6 +829,7 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         ob.data.materials.clear()
     left = _drop(base, verts=gone)
     grown = [(w[left], s, c) for w, s, c in grown]
+    region = {k: v[left] for k, v in region.items()}
 
     lo, hi = 1e9, 0
     for k, ob in parts.items():
@@ -722,6 +867,7 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         parts["outfit"], cover = wardrobe.dress(base, arm, fantasy, colors, path + "_Armor", tag + "_Armor", size, [parts["shoes"]])
         left = _drop(base, verts=cover)
         grown = [(w[left], s_, c_) for w, s_, c_ in grown]
+        region = {k: v[left] for k, v in region.items()}
 
     # Textures: skin, one opaque sheet, one see-through sheet.
     if not skin:
@@ -730,12 +876,13 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
     found = glob.glob(os.path.join(P["data"], "skins", skin, "*.mhmat"))
     if not found:
         raise SystemExit(f"Skin '{skin}' not found. human.options() lists the names.")
-    skin_mat = _skin(tag + "_Skin", found[0], path + "_Skin", size, base, grown)
+    skin_mat = _skin(tag + "_Skin", found[0], path + "_Skin", size, base, grown, region)
     solid, thin = _Sheet(size), _Sheet(size)
     if not fantasy:
         solid.put(parts["outfit"], mats["outfit"], (0, 0, .75, 1), .18)
     solid.put(parts["shoes"], mats["shoes"], (.75, .5, .25, .5), .42)
-    solid.put(parts["eyes"], mats["eyes"], (.75, .25, .25, .25), .93, lift=.8, calm=.5)
+    solid.put(parts["eyes"], mats["eyes"], (.75, .25, .25, .25), .95, lift=.9, calm=.5)
+    _eyes(parts["eyes"], solid, (.75, .25, .25, .25))
     solid.put(parts["teeth"], mats["teeth"], (.75, 0, .125, .25), .6, warm=(1, .95, .85))
     solid.put(parts["tongue"], mats["tongue"], (.875, 0, .125, .25), .6)
     if hair:
@@ -747,11 +894,12 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
 
         def locks(amount, first=False):
             return hairdo.grow("hair", base, roots, cut, thin, (0, 0, .75, 1), _rgb(color), [parts["outfit"]] if cut == "long" else (), seed or 1, amount, first, arm if cut in ("bob", "long") else None)
-        full = .5 if mobile else 1
+        full = .5 if mobile else 1.35
         parts["hair"] = locks(full, True)
         thinner = [locks(full * q) for q in (.45, .18)] if lods else []
     for i, (w, style, c) in enumerate(sorted(grown, key=lambda q: q[1] in ("stubble", "roots"))):
-        ob = _fur(f"fur{i}", base, w, style, c, thin, (.75, 0, .25, .5) if i == 0 else (.5, 0, .25, .5))
+        r = (.75, 0, .25, .5) if i == 0 else (.5, 0, .25, .5)
+        ob = _beard(f"fur{i}", base, w, style, c, thin, r, region, .5 if mobile else 1) if style == "full" else _fur(f"fur{i}", base, w, style, c, thin, r)
         if ob:
             parts[f"fur{i}"] = ob
     thin.put(parts["brows"], mats["brows"], (.75, .5, .25, .25), .3, color, True)
@@ -772,8 +920,9 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
     _reduce(parts["teeth"], 2000 if mobile else 3000)
     if mobile:
         for k, most in (("skin", 8500), ("outfit", 7000), ("shoes", 1000), ("eyes", 700), ("tongue", 150), ("hair", 3200), ("fur0", 2200), ("fur1", 1500)):
-            if k in parts and not (k == "hair" and cut):
+            if k in parts and not (k == "hair" and cut) and not parts[k].get("locks"):
                 _reduce(parts[k], most)
+        _eyes(parts["eyes"])
 
     if not fantasy:
         _under(parts["shoes"], parts["outfit"])

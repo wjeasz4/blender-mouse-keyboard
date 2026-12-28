@@ -7,6 +7,7 @@ All angles are degrees around the CHARACTER's axes, whatever the bone roll is:
 The character faces -Y and its left side (.L) is +X.
 """
 import math
+import re
 
 import bpy
 import numpy as np
@@ -545,105 +546,195 @@ def idle(arm, name="Idle", frames=90, breath=1.0):
     return clip(arm, name, poses, loop=True)
 
 
-def drape(arm, act, margin=6, swing=5):
-    """Swing the cape bones of a clip so the legs do not kick through the cloth. Call it once per finished clip."""
-    if "cape1" not in arm.data.bones:
+# What a cape can touch: (from bone, to bone, radius for a body of height 1)
+BODY = [("hips", "spine", .13), ("spine", "chest", .13), ("chest", "neck", .11)] + [
+    (a + s, b + s if b else "", r) for s in (".L", ".R") for a, b, r in
+    (("thigh", "shin", .095), ("shin", "foot", .078), ("foot", "", .050), ("upper_arm", "forearm", .050), ("forearm", "hand", .048), ("hand", "", .054))]
+
+
+def _frames(X):
+    """Orientation of every piece of cloth between two rows of points: across, down, out."""
+    across = np.gradient(X, axis=1)
+    y = X[1:] - X[:-1]
+    y /= np.linalg.norm(y, axis=-1, keepdims=True)
+    t = across[1:] + across[:-1]
+    n = np.cross(t, y)
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    return np.stack([np.cross(y, n), y, n], -1)
+
+
+def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
+    """Simulate the cape as real cloth and store it in the bones cape<column>_<row>. Call it once per finished clip.
+
+    A net of points hangs from the shoulders, keeps its size, folds, catches the wind of the movement (act["speed"]) and
+    slides over legs, arms, back and ground. In Unity, BlendsmithSway.cs runs the same cloth live.
+    """
+    B, P = arm.data.bones, arm.pose.bones
+    if "cape0_1" not in B:
         return act
+    cols = sum(1 for b in B if re.fullmatch(r"cape\d+_1", b.name))
+    rows = sum(1 for b in B if re.fullmatch(r"cape0_\d+", b.name))
+    names = [[f"cape{c}_{r + 1}" for c in range(cols)] for r in range(rows)]
     sc = bpy.context.scene
     arm.animation_data.action = act
     if act.slots:
         arm.animation_data.action_slot = act.slots[0]
+    for la in act.layers:
+        for st in la.strips:
+            for cb in st.channelbags:
+                for fc in [f for f in cb.fcurves if '"cape' in f.data_path]:
+                    cb.fcurves.remove(fc)
+    H = B["head"].tail_local.z
+    rest = np.array([[B[n].head_local for n in r] for r in names] + [[B[n].tail_local for n in names[-1]]])
+    long = np.linalg.norm(rest[1:] - rest[:-1], axis=-1)
+    links = [(np.s_[:-1, :], np.s_[1:, :], 1.0, 1.0), (np.s_[1:, :-1], np.s_[1:, 1:], 1.0, .35), (np.s_[1:, :-1], np.s_[:-1, 1:], .5, .1), (np.s_[:-1, :-1], np.s_[1:, 1:], .5, .1),      # down, across, two diagonals
+             (np.s_[1:, :-2], np.s_[1:, 2:], .5, .3), (np.s_[:-2, :], np.s_[2:, :], .5, .12)]                                               # and against sharp bends
+    size = [np.linalg.norm(rest[j] - rest[i], axis=-1) for i, j, *_ in links]
+    free = np.ones((rows + 1, cols, 1))
+    free[0] = 0
+    solid = [q for q in BODY if q[0] in B]
+
+    def pick(get, tail):
+        return np.array([[get(a), get(b) if b else tail(a)] for a, b, _ in solid])
+    near = lambda X, q: q[:, None, None, 0] + (q[:, 1] - q[:, 0])[:, None, None] * np.clip(
+        ((X[None] - q[:, None, None, 0]) * (q[:, 1] - q[:, 0])[:, None, None]).sum(-1) / np.maximum(((q[:, 1] - q[:, 0]) ** 2).sum(-1), 1e-9)[:, None, None], 0, 1)[..., None]
+    q0 = pick(lambda n: B[n].head_local, lambda n: B[n].tail_local)
+    big = np.array([r * H for *_, r in solid])[:, None, None]
+    fits = lambda X: np.minimum(big, np.linalg.norm(X[None] - near(X, q0), axis=-1) * .97)       # never push further out than the cape lies at rest
+    mids = lambda X: ((X[1:] + X[:-1]) / 2, (X[:, 1:] + X[:, :-1]) / 2)
+    room, rm = fits(rest), [fits(m) for m in mids(rest)]
+
     a, b = (int(round(v)) for v in act.frame_range)
     loop, n = act.use_cyclic, b - a
-    cape = [arm.pose.bones[f"cape{i}"] for i in (1, 2, 3)]
-    for pb in cape:
-        pb.rotation_quaternion = Quaternion()
-    for fc in [f for f in fcurves(act) if '"cape' in f.data_path]:
-        for la in act.layers:
-            for st in la.strips:
-                for cb in st.channelbags:
-                    if fc in list(cb.fcurves):
-                        cb.fcurves.remove(fc)
-    H = arm.data.bones["head"].tail_local.z
-    need = np.zeros((n + 1, 3))
-    B, back = arm.data.bones, []                              # where the cape lies on the back at rest, tied to the torso bones
-    y0, zn, zh = B["cape1"].head_local.y, B["neck"].head_local.z, B["hips"].head_local.z
-    for i in range(1, 11):
-        z = zn - .05 * H - (zn - zh + .03 * H) * i / 10
-        b = next(b for b in ("chest", "spine", "hips") if z > B[b].head_local.z - (1 if b == "hips" else 0))
-        for x in (-.05 * H, .05 * H):
-            back.append((b, B[b].matrix_local.inverted() @ Vector((x, y0 + .018 * H, z))))
+    pins, caps, backs = [], [], []
     for k in range(n + 1):
         sc.frame_set(a + k)
-        root = cape[0].head.copy()
-        rest = [arm.data.bones[f"cape{i}"].tail_local - arm.data.bones[f"cape{i}"].head_local for i in (1, 2, 3)]
-        hits = []                                             # points at the back of the legs: (height, how far back)
-        for s in "" if "floor" in act else "LR":              # a rider has the legs beside the horse
-            sh, ft = arm.pose.bones[f"shin.{s}"], arm.pose.bones[f"foot.{s}"]
-            for t in (0, .35, .7, 1):
-                p = sh.head.lerp(sh.tail, t)
-                hits.append((p.z, p.y + .045 * H))
-            hits.append((ft.head.z - .02 * H, ft.head.y + .055 * H))
-            th = arm.pose.bones[f"thigh.{s}"]
-            hits.append(((th.head.z + th.tail.z) / 2, (th.head.y + th.tail.y) / 2 + .06 * H))
-        for b_, v in back:
-            v = arm.pose.bones[b_].matrix @ v
-            hits.append((v.z, v.y))
-        p = root
-        for j, v in enumerate(rest):
-            top, length = p.z, v.length
-            want = math.radians(2)                            # cloth hangs down, however the body leans
-            for z, y in hits:
-                if z < top - .02 * H and math.hypot(top - z, y - p.y) < length * 1.35:
-                    want = max(want, math.atan2(y - p.y, top - z))
-            want = min(want, math.radians(88))
-            room = max(0.0, p.z - act.get("floor", 0) - .015 * H - .01 * H * (2 - j)) / length                     # the floor
-            want = max(want, math.acos(min(1, room)))
-            need[k, j] = want
-            p = p + Vector((0, math.sin(want), -math.cos(want))) * length
-    pad = 2 if n < 26 else 3
-    for j in range(3):                                        # cloth is slow: rise early, fall late
-        r = need[:, j]
-        if loop:
-            r = r[:-1]
-            m = np.max([np.roll(r, d) for d in range(-pad, pad + 1)], 0)
-            for _ in range(3):
-                m = (np.roll(m, 1) + m * 2 + np.roll(m, -1)) / 4
-            m = np.append(m, m[0])
-        else:
-            q = np.pad(r, pad, mode="edge")
-            m = np.max([q[pad + d:len(q) - pad + d] for d in range(-pad, pad + 1)], 0)
-            for _ in range(3):
-                q = np.pad(m, 1, mode="edge")
-                m = (q[:-2] + 2 * m + q[2:]) / 4
-        need[:, j] = m
-    t = np.linspace(0, 2 * math.pi, n + 1)
-    step = 2 if n > 8 else 1
-    frames = sorted(set(range(0, n + 1, step)) | {n})
-    for k in frames:
+        M = np.array(P["chest"].matrix @ B["chest"].matrix_local.inverted())
+        pins.append(rest @ M[:3, :3].T + M[:3, 3])
+        caps.append(pick(lambda m: P[m].head, lambda m: P[m].tail))
+        v = M[:3, 1] * (1, 1, 0)
+        backs.append(v / max(np.linalg.norm(v), 1e-6) if np.linalg.norm(v) > .3 else np.array([0, 1.0, 0]))
+    ground = act.get("floor")
+    dt = 1 / sc.render.fps / sub
+    blow = np.array(wind, float) + (0, max(0.0, act.get("speed", 0)), 0)
+    waves = np.arange(cols)[None] * .9 + np.arange(rows + 1)[:, None] * .8
+    beat = max(1, round(n / sc.render.fps * 1.6))                                               # gusts that fit into the loop
+
+    def push(X, r, q, back):
+        """Move points out of the body; whatever is in front of a limb goes to its back."""
+        d = X[None] - near(X, q)
+        far = np.linalg.norm(d, axis=-1)
+        hit = far < r
+        if not hit.any():
+            return np.zeros_like(X)
+        depth = d @ back
+        d = d + back * np.maximum(0, .5 * r - depth)[..., None]
+        d *= (r / np.maximum(np.linalg.norm(d, axis=-1), 1e-9))[..., None]
+        move = np.where(hit[..., None], near(X, q) + d - X[None], 0)
+        best = np.argmax((move ** 2).sum(-1), 0)
+        return np.take_along_axis(move, best[None, ..., None], 0)[0]
+
+    def lie(X):
+        if ground is None:
+            X[..., 2] = np.maximum(X[..., 2], .010 * H)
+        else:                                                                                   # the round back of a horse
+            R = .17 * H
+            d = X[..., [0, 2]] - (0, ground - R)
+            l = np.linalg.norm(d, axis=-1)
+            inside = l < R + .012 * H
+            X[inside, 0], X[inside, 2] = d[inside, 0] * ((R + .012 * H) / l[inside]), ground - R + d[inside, 1] * ((R + .012 * H) / l[inside])
+        return X
+
+    def tight(X):
+        for r in range(rows):
+            d = X[r + 1] - X[r]
+            X[r + 1] = X[r] + d * (long[r] / np.maximum(np.linalg.norm(d, axis=-1), 1e-9))[:, None]
+        return X
+    X = pins[0].copy()
+    old = X.copy()
+    laps = max(1, math.ceil(50 / max(n, 1)))
+    order = [(k, (k + 1) % n if n else 0) for _ in range(laps) for k in range(n)] if loop and n else [(0, 0)] * 40
+    warm = len(order)
+    order += [(k, k + 1) for k in range(n)]
+    film = [None] * (n + 1)
+    for step, (k, m) in enumerate(order):
+        if step == warm:
+            film[0] = tight(X.copy())
+        for i in range(sub):
+            t = (i + 1) / sub
+            pin, q, back = pins[k] + (pins[m] - pins[k]) * t, caps[k] + (caps[m] - caps[k]) * t, backs[m]
+            F = np.gradient(X, axis=1), np.gradient(X, axis=0)
+            nr = np.cross(*F)
+            nr /= np.maximum(np.linalg.norm(nr, axis=-1, keepdims=True), 1e-9)
+            speed = (X - old) / dt
+            ph = 2 * math.pi * beat * (k + t) / max(n, 1) if loop else 2 * math.pi * 1.6 * (k + t) / sc.render.fps
+            gust = 1 + .35 * np.sin(ph - waves)[..., None]
+            rel = blow * gust + np.array([.10, .16, 0]) * np.sin(ph - waves * 1.3)[..., None] - speed
+            force = (rel * nr).sum(-1, keepdims=True)
+            force = nr * 12 * np.tanh(force * (np.linalg.norm(rel, axis=-1, keepdims=True) * air + 1.3) / 12)
+            now = X.copy()
+            move = X - old
+            calm = np.pad(move, ((1, 1), (1, 1), (0, 0)), mode="edge")
+            calm = (calm[:-2, 1:-1] + calm[2:, 1:-1] + calm[1:-1, :-2] + calm[1:-1, 2:]) / 4
+            X = X + ((move * .75 + calm * .25) * .99 + (force + (0, 0, -9.81)) * dt * dt) * free
+            X[0] = pin[0]
+            for _ in range(2):
+                for (i0, i1, pull, shove), L in zip(links, size):
+                    d = X[i1] - X[i0]
+                    l = np.maximum(np.linalg.norm(d, axis=-1), 1e-9)
+                    e = (l - L) / l
+                    d *= (np.where(e > 0, pull, shove) * e)[..., None] / (free[i0] + free[i1])
+                    X[i0] += d * free[i0]
+                    X[i1] -= d * free[i1]
+                was = X.copy()
+                c = [push(v, r, q, back) for v, r in zip(mids(X), rm)]
+                X[1:] += c[0]
+                X[1:-1] += c[0][1:]
+                X[1:, 1:] += c[1][1:]
+                X[1:, :-1] += c[1][1:]
+                X += push(X, room, q, back) * free
+                X = lie(X)
+                now += X - was                                                                   # touching the body stops the cloth, it does not throw it
+            old = now
+            jump = X - old
+            l = np.linalg.norm(jump, axis=-1, keepdims=True)
+            old = X - jump * np.minimum(1, 9 * dt / np.maximum(l, 1e-9))                          # nothing leaves faster than 9 m/s
+        if step >= warm:
+            film[step - warm + 1] = tight(X.copy())
+    if film[0] is None:
+        film[0] = tight(X.copy())
+    if loop:                                                                                     # share the last bit of difference
+        gap, m = film[0] - film[-1], min(10, n)
+        for i in range(m):
+            film[-1 - i] = tight(film[-1 - i] + gap * (1 - i / m))
+    F0 = _frames(rest).swapaxes(-1, -2)
+    L0 = np.array([[B[x].matrix_local.to_3x3() for x in r] for r in names])
+    C0 = np.array(B["chest"].matrix_local.to_3x3())
+    keys = sorted(set(range(0, n + 1, 2 if n > 8 else 1)) | {n})
+    Q = np.zeros((len(keys), rows, cols, 4))
+    for i, k in enumerate(keys):
+        W = _frames(film[k]) @ F0 @ L0
         sc.frame_set(a + k)
-        prev = cape[0].parent.matrix.to_3x3()
-        for j, pb in enumerate(cape):
-            ang = need[k, j] + math.radians(margin * (.3 + .35 * j)) + (math.radians(swing * .3 * j) * math.sin(2 * t[k] - j) if loop else 0)
-            goal = Vector((math.sin(t[k]) * math.radians(1.5) * j if loop else 0, math.sin(ang), -math.cos(ang))).normalized()
-            R0 = arm.data.bones[pb.name].matrix_local.to_3x3()
-            dir0 = (R0 @ Vector((0, 1, 0))).normalized()
-            world = dir0.rotation_difference(goal).to_matrix() @ R0          # full target orientation in armature space
-            base = prev @ (arm.data.bones[cape[j].parent.name].matrix_local.to_3x3().inverted() @ R0)
-            q = (base.inverted() @ world).to_quaternion()
-            if q.w < 0:
-                q.negate()
-            pb.rotation_quaternion = q
-            pb.keyframe_insert("rotation_quaternion", frame=a + k, group=pb.name)
-            prev = world
-    for fc in fcurves(act):
-        if '"cape' in fc.data_path:
-            for kp in fc.keyframe_points:
-                kp.interpolation = "BEZIER"
-                kp.handle_left_type = kp.handle_right_type = "AUTO_CLAMPED"
-            if loop and not fc.modifiers:
-                fc.modifiers.new("CYCLES")
-            fc.update()
+        chest = np.array(P["chest"].matrix.to_3x3())
+        for r in range(rows):
+            for c in range(cols):
+                up, up0 = (W[r - 1, c], L0[r - 1, c]) if r else (chest, C0)
+                q = Matrix((up @ up0.T @ L0[r, c]).T @ W[r, c]).to_quaternion()
+                Q[i, r, c] = q if i == 0 or np.dot(q, Q[i - 1, r, c]) >= 0 else -np.array(q)
+    if loop:
+        Q[-1] = np.where((Q[-1] * Q[0]).sum(-1, keepdims=True) < 0, -Q[0], Q[0])
+    for r in range(rows):
+        for c in range(cols):
+            for i in range(4):
+                fc = act.fcurve_ensure_for_datablock(arm, f'pose.bones["{names[r][c]}"].rotation_quaternion', index=i, group_name="Cape")
+                fc.keyframe_points.add(len(keys))
+                fc.keyframe_points.foreach_set("co", np.stack([np.array(keys, float) + a, Q[:, r, c, i]], -1).ravel())
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "BEZIER"
+                    kp.handle_left_type = kp.handle_right_type = "AUTO_CLAMPED"
+                if loop:
+                    fc.modifiers.new("CYCLES")
+                fc.update()
     return act
 
 
@@ -676,7 +767,7 @@ def swing(arm, act, stiff=.55, drag=.22, weight=1.0):
              ("spine", 0, "chest", 0, .075)]
     ends = lambda get: [(get(a, i), get(b, j)) for a, i, b, j, _ in solid]
     rest = ends(lambda b, i: B[b].tail_local if i else B[b].head_local)
-    size = {n: [min(r * H, (B[n].tail_local - _near(B[n].tail_local, p, q)).length * .98) + (.012 * H if "cape1" in B else 0) for (*_, r), (p, q) in zip(solid, rest)] for n in names}
+    size = {n: [min(r * H, (B[n].tail_local - _near(B[n].tail_local, p, q)).length * .98) + (.012 * H if "cape0_1" in B else 0) for (*_, r), (p, q) in zip(solid, rest)] for n in names}
     a, b = (int(round(v)) for v in act.frame_range)
     loop, n = act.use_cyclic, b - a
     pose = []

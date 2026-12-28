@@ -26,6 +26,8 @@ Vehicles whose wheels, doors, sails and propellers are separate parts:
 
 Realistic people, from one sentence each:
 
+![Close-ups of a woman with long hair, a man with stubble and an old man with a white beard](docs/portraits.jpg)
+
 ![Four realistic people: a bearded man in a jacket, a woman in a striped blouse, an old man in a suit, a worker in overalls](docs/people.jpg)
 
 In fantasy clothes, tailored to each body, with capes that swing in every animation:
@@ -51,6 +53,10 @@ Seven haircuts, laid lock by lock:
 The same models inside Unity:
 
 ![Knight, wizard, fox and chest rendered in Unity](docs/unity.jpg)
+
+Capes are real cloth, in every animation and for stylized heroes too:
+
+![Four characters from behind, running and walking, each cape folding in its own way](docs/cape.jpg)
 
 Capes and long hair react live in Unity. From left to right: standing, running, wind from the side, standing again:
 
@@ -136,9 +142,9 @@ Without this download you still get everything else, including stylized people, 
 
 Textures, rig, looping and cape movement are then set up for you. Nothing outside `BlenderModels` is changed. Without the script it also works, but you have to make those settings by hand.
 
-3. For realistic people, copy [`unity/BlendsmithFace.cs`](unity/BlendsmithFace.cs) anywhere in your project and add it to the character. It blinks, looks around, smiles, gets angry, and moves the mouth while an audio source plays.
+3. For realistic people, copy [`unity/BlendsmithFace.cs`](unity/BlendsmithFace.cs) anywhere in your project and add it to the character. It blinks, looks around, smiles, gets angry, and moves the mouth while an audio source plays. Copy [`unity/BlendsmithSkin.shader`](unity/BlendsmithSkin.shader) too: light then sinks into the skin a little, so faces stop looking like plastic. The import script assigns it by itself (Built-in and URP).
 
-4. For a cape or long hair that reacts to movement and wind, add [`unity/BlendsmithSway.cs`](unity/BlendsmithSway.cs) to the character. `BlendsmithSway.globalWind = new Vector3(3, 0, 1);` sets the wind for everyone.
+4. For a cape or long hair that reacts to movement and wind, add [`unity/BlendsmithSway.cs`](unity/BlendsmithSway.cs) to the character. `BlendsmithSway.globalWind = new Vector3(3, 0, 1);` sets the wind for everyone. The cape is a small live cloth: `capeStiffness` goes from silk to leather, `capeAir` is how much wind it catches.
 5. For vehicles, add [`unity/BlendsmithVehicle.cs`](unity/BlendsmithVehicle.cs). Wheels roll with the movement, `steer` turns the front wheels, `Open("Door_L", true)` opens a door. Driving itself stays your own code.
 
 ## Tips for better results
@@ -149,7 +155,7 @@ Textures, rig, looping and cape movement are then set up for you. Nothing outsid
 
 ## What it is not good at
 
-Film-quality humans, a likeness of a specific person, close-up animal fur and exact lip sync. Realistic people and animals are at the level of a mobile or indie game. A cape swings with movement and wind, but it does not fold like real cloth. Matching a photo works for shape and proportions; fine detail still depends on Claude's eye. The scripts were tested in Unity on a PC, not yet on many phones, so measure a full village or a large crowd on your target device. For more, a ready-made model works better, and the skill will tell you so.
+Film-quality humans, a likeness of a specific person, close-up animal fur and exact lip sync. Realistic people hold up in a normal game view and in conversations, but not in a film close-up: hair is made of painted locks and skin of a 2048 px photo. Capes are simulated as cloth; robes and skirts still follow the legs, so a hem can poke through the cape in strong wind. Matching a photo works for shape and proportions; fine detail still depends on Claude's eye. The scripts were tested in Unity on a PC, not yet on many phones, so measure a full village or a large crowd on your target device. For more, a ready-made model works better, and the skill will tell you so.
 
 ## Try it without Claude
 
@@ -198,7 +204,7 @@ The files are written to the current folder. `party.py` makes the ranger; set th
 | `scripts/check.py` | Finds geometry defects |
 | `scripts/make.py` | Runs everything with one command |
 | `scripts/unity_check.py` | Tests an FBX in a throwaway Unity project |
-| `unity/` | Import script, and controllers for faces, capes and hair, and vehicles |
+| `unity/` | Import script, and a skin shader, and controllers for faces, capes and hair, and vehicles |
 | `examples/` | Everything shown on this page |
 
 The first version worked by clicking through Blender with the mouse and keyboard. That mode still exists for when you want to change a scene in an open window.
@@ -215,7 +221,7 @@ Blendsmith, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar: bina
 
 **Unity'ye aktarma:** `unity/BlenderModelsImporter.cs` dosyasını projende `Editor` adlı bir klasöre bir kez kopyala. Sonra `BlenderModels` adlı bir klasör aç ve `.fbx` dosyasını yanındaki aynı adlı dosyalarla birlikte içine at. Doku, iskelet ve döngü ayarları kendiliğinden yapılır.
 
-**Gerçekçi insanlar:** bir kereye mahsus `python scripts/setup_human.py` komutu gerekir (resmi sitelerden yaklaşık 490 MB indirir; Claude önce sana sorar). Sonra "40 yaşında, sakallı, iri bir adam yap" demen yeter. Karakter giyinik gelir, parmakları ve 52 yüz ifadesi vardır. Unity'de `unity/BlendsmithFace.cs` dosyasını karaktere eklersen göz kırpar, etrafa bakar, gülümser ve ses çalarken ağzını oynatır.
+**Gerçekçi insanlar:** bir kereye mahsus `python scripts/setup_human.py` komutu gerekir (resmi sitelerden yaklaşık 490 MB indirir; Claude önce sana sorar). Sonra "40 yaşında, sakallı, iri bir adam yap" demen yeter. Karakter giyinik gelir, parmakları ve 52 yüz ifadesi vardır. Unity'de `unity/BlendsmithFace.cs` dosyasını karaktere eklersen göz kırpar, etrafa bakar, gülümser ve ses çalarken ağzını oynatır. `unity/BlendsmithSkin.shader` dosyasını da projeye atarsan ten plastik gibi değil, gerçek deri gibi ışık alır.
 
 **Zırh ve pelerin:** "Kırmızı pelerinli, zırhlı gerçekçi bir şövalye yap" diyebilirsin. Dokuz kıyafet (şövalye, korucu, büyücü, asker, köylü, hizmetçi, kral, ninja, astronot) her bedene kendi ölçüsünde dikilir, renkleri değişir. Kılıç, balta, yay, asa, kalkan, miğfer ve taç gibi eşyalar ele ve başa oturur. Pelerin her harekette sallanır. Yedi saç modeli ve animatörlerin hazırladığı 84 doğal hareket vardır: yürüme, koşma, sinsice ilerleme, kılıç dövüşü, dans, yüzme, oturma ve daha fazlası. Telefon için "hafif sürüm" istemen yeter.
 
@@ -225,8 +231,8 @@ Blendsmith, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar: bina
 
 **Orta çağ köyü ve kalabalık:** 2 metrelik düzende birbirine oturan ev, sur, kapı, pazar ve sokak parçaları; sıva, taş veya ahşap. "20 farklı köylü yap" dersen hepsi birbirinden farklı olur ve tek küçük dokuyu paylaşır.
 
-**Rüzgâr:** `unity/BlendsmithSway.cs` dosyasını karaktere eklersen pelerin ve uzun saç harekete ve rüzgâra canlı tepki verir.
+**Rüzgâr:** `unity/BlendsmithSway.cs` dosyasını karaktere eklersen pelerin gerçek kumaş gibi kıvrılır, dalgalanır, bacaklara ve yere takılır; uzun saç da harekete ve rüzgâra canlı tepki verir. `capeStiffness` kumaşın sertliğini, `capeAir` rüzgârı ne kadar tuttuğunu ayarlar.
 
 **Fotoğrafla karşılaştırma:** fotoğraf verirsen Claude modeli aynı açıdan yan yana koyar ve neyin fazla geniş, alçak veya eksik olduğunu ölçer.
 
-**Zayıf olduğu işler:** film kalitesinde insan, belirli bir kişiye birebir benzetme, yakından bakılan hayvan kürkü, gerçek kumaş gibi kıvrılan pelerin, kelimesi kelimesine dudak senkronu. Unity'de bilgisayarda denendi; büyük köyü ve kalabalığı kendi telefonunda ölçmek gerekir.
+**Zayıf olduğu işler:** film kalitesinde insan, belirli bir kişiye birebir benzetme, yakından bakılan hayvan kürkü, cübbe ve etek kumaşı (pelerin gerçek kumaş gibi kıvrılır, etek ise bacakları izler), kelimesi kelimesine dudak senkronu. Unity'de bilgisayarda denendi; büyük köyü ve kalabalığı kendi telefonunda ölçmek gerekir.

@@ -33,7 +33,7 @@ public static class UrpSetup {
             var d = ScriptableObject.CreateInstance<UniversalRendererData>(); AssetDatabase.CreateAsset(d, D);
             p = UniversalRenderPipelineAsset.Create(d); AssetDatabase.CreateAsset(p, A);
         }
-        p.shadowDistance = 60; GraphicsSettings.defaultRenderPipeline = p; QualitySettings.renderPipeline = p;
+        p.shadowDistance = 12; p.shadowCascadeCount = 4; GraphicsSettings.defaultRenderPipeline = p; QualitySettings.renderPipeline = p;
         AssetDatabase.ImportAsset("Assets/BlenderModels", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ImportRecursive);
     }
 }"""
@@ -73,6 +73,7 @@ shutil.copy(os.path.join(HERE, "UnityCheck.cs"), os.path.join(proj, "Assets", "E
 shutil.copy(os.path.join(HERE, "..", "unity", "BlenderModelsImporter.cs"), os.path.join(proj, "Assets", "Editor"))
 for f in glob.glob(os.path.join(HERE, "..", "unity", "Blendsmith*.cs")):
     shutil.copy(f, os.path.join(proj, "Assets"))
+shutil.copy(os.path.join(HERE, "..", "unity", "BlendsmithSkin.shader"), os.path.join(proj, "Assets"))
 for f in a.fbx:
     shutil.copy(f, os.path.join(proj, "Assets", "BlenderModels"))
     # Same as the user copying the FBX together with its textures.
@@ -104,7 +105,7 @@ except subprocess.TimeoutExpired:
     code = "timeout"
 text = open(log, encoding="utf-8", errors="replace").read()
 for ln in text.splitlines():
-    if ln.startswith("UC ") or "error CS" in ln or "No valid Unity Editor license" in ln:
+    if ln.startswith("UC ") or "error CS" in ln or "Shader error" in ln or "No valid Unity Editor license" in ln:
         print(ln[3:] if ln.startswith("UC ") else ln)
 for f in a.fbx[1:]:      # Unity writes every sheet next to the first model
     sheet = os.path.splitext(os.path.basename(f))[0] + "_unity.png"

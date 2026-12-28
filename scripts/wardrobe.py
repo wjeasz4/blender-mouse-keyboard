@@ -11,6 +11,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 import kit
 import outfits
@@ -392,7 +393,7 @@ class Tailor:
         """Hangs from the shoulders behind the arms and rests on whatever is worn."""
         T = self.tree(TORSO | {"neck", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R"})
         nk, H = self.at("neck"), self.H
-        n, over, fall = 27, 6, 12
+        n, over, fall = 25, 6, 12
         zend = nk.z - length
         c = Vector((0, nk.y + .012 * H, 0))
         ang = [(2 * i / (n - 1) - 1) * math.radians(78) for i in range(n)]
@@ -437,15 +438,7 @@ class Tailor:
                 q = c + d * r[i]
                 A[over + j, i] = (q.x, q.y, A[over - 1, i, 2] + (zend - A[over - 1, i, 2]) * s)
         P = [[Vector(q) for q in r] for r in A]
-        z0, zh, zk = nk.z, self.at("hips").z, self.at("shin.L").z
-
-        def w(v):
-            if v.z > z0 - .10 * H:
-                k = max(0, (z0 - v.z) / (.10 * H))
-                return {"chest": 1 - k + .001, "cape1": k}
-            a = max(0, min(1, (zh - v.z) / (.10 * H) + .5))
-            b = max(0, min(1, (zk - v.z) / (.08 * H) + .5))
-            return {"cape1": (1 - a) + .001, "cape2": a * (1 - b), "cape3": a * b}
+        w = cloth(self.arm, P, over - 1)
         self.last = P, w
         self.add(self.grid("cape", P, m, closed=False, thick=.005, full=True), w)
         edge = [r[0] for r in P] + P[-1][1:-1] + [r[-1] for r in P[::-1]]
@@ -502,27 +495,61 @@ class Tailor:
         return ob
 
 
-def bones(arm):
-    """Three bones that let a cape swing. rig.drape() animates them."""
-    B = arm.data.bones
-    H = B["head"].tail_local.z
-    y = B["chest"].head_local.y + .09 * H
-    zs = [B["neck"].head_local.z - .03 * H, B["hips"].head_local.z, B["shin.L"].head_local.z, B["foot.L"].head_local.z]
+def cloth(arm, P, top, every=(2, 3)):
+    """A net of bones cape<column>_<row> for a hanging sheet P[row][column]; rows above `top` stay on the chest.
+
+    Returns the function that ties any point near the sheet to the net. rig.drape() moves it as real cloth.
+    """
+    down, side = every
+    flat = np.array([[tuple(q) for q in r] for r in P])
+    for _ in range(6):                                                # the net follows the sheet, not its small folds
+        flat[:, 1:-1] = (flat[:, :-2] + 2 * flat[:, 1:-1] + flat[:, 2:]) / 4
+    net = [[Vector(q) for q in r[::side]] for r in flat[top::down]]
+    rows, cols = len(net) - 1, len(net[0])
+    bpy.context.view_layer.update()
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
     E = arm.data.edit_bones
-    up = E["chest"]
-    for i in range(3):
-        b = E.new(f"cape{i + 1}")
-        b.head, b.tail = (0, y + .02 * H * i, zs[i]), (0, y + .02 * H * (i + 1), zs[i + 1])
-        b.align_roll((0, -1, 0))
-        b.parent, b.use_connect = up, i > 0
-        up = b
+    for c in range(cols):
+        up = E["chest"]
+        for r in range(rows):
+            b = E.new(f"cape{c}_{r + 1}")
+            b.head, b.tail = net[r][c], net[r + 1][c]
+            b.align_roll((0, -1, 0))
+            b.parent, b.use_connect = up, r > 0
+            up = b
     bpy.ops.object.mode_set(mode="OBJECT")
-    for i in range(3):
-        arm.pose.bones[f"cape{i + 1}"].rotation_mode = "QUATERNION"
+    for c in range(cols):
+        for r in range(rows):
+            arm.pose.bones[f"cape{c}_{r + 1}"].rotation_mode = "QUATERNION"
+    fine, at = 4, []
+    for j in range((len(P) - 1) * fine + 1):
+        for i in range((len(P[0]) - 1) * fine + 1):
+            y, x = min(j // fine, len(P) - 2), min(i // fine, len(P[0]) - 2)
+            v, u = j / fine - y, i / fine - x
+            at.append((P[y][x].lerp(P[y][x + 1], u).lerp(P[y + 1][x].lerp(P[y + 1][x + 1], u), v), (j / fine - top) / down, i / fine / side))
+    tree = KDTree(len(at))
+    for i, q in enumerate(at):
+        tree.insert(q[0], i)
+    tree.balance()
+
+    def w(v):
+        _, t, u = at[tree.find(v)[1]]
+        c = min(int(u), cols - 2)
+        r = max(-1, min(rows - 1, math.floor(t)))                    # -1: still on the chest
+        f = t - r
+        k = f - .5                                                    # soft bend around every row of the net
+        o = r + (1 if k > 0 else -1)
+        k = max(0.0, abs(k) - .1) / .8 if -1 <= o < rows else 0.0
+        out = {}
+        for b, q in ((r, 1 - k), (o, k)):
+            for cc, z in ((c, 1 - u + c), (c + 1, u - c)):
+                n = "chest" if b < 0 else f"cape{cc}_{b + 1}"
+                out[n] = out.get(n, 0) + q * z
+        return out
+    return w
 
 
 def dress(base, arm, style, colors, path, name, size=2048, extra=()):
@@ -530,8 +557,6 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
     c = dict(STYLES[style], **(colors or {}))
     t = Tailor(base, arm, c, extra)
     H = t.H
-    if c.get("cape"):
-        bones(arm)
     z = t.co[:, 2]
     hip, chest, neck = t.at("hips"), t.at("chest"), t.at("neck")
     waist = hip.z + (neck.z - hip.z) * .22
