@@ -3,3 +3,9 @@ __pycache__/
 *.blend1
 *.fbx
 *_palette.png
+*_color.png
+*_normal.png
+*_mask.png
+*_clips.txt
+*_review.png
+*_unity.png

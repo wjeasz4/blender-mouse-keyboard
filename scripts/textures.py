@@ -188,6 +188,25 @@ def _prepare(parts, seed):
         ob.matrix_world = Matrix.Identity(4)
 
 
+def textured(name, im):
+    """Material from (color, normal, mask) images. Name it <texture file>_baked: Unity links the mask by that."""
+    q = kit.mat(name, "#ffffff")
+    t = q.node_tree
+    b = next(n for n in t.nodes if n.type == "BSDF_PRINCIPLED")
+    tx = []
+    for i in im:
+        n = t.nodes.new("ShaderNodeTexImage")
+        n.image = i
+        tx.append(n)
+    nm, sp, inv = t.nodes.new("ShaderNodeNormalMap"), t.nodes.new("ShaderNodeSeparateColor"), t.nodes.new("ShaderNodeMath")
+    inv.operation = "SUBTRACT"
+    inv.inputs[0].default_value = 1
+    for a, z in ((tx[0].outputs[0], b.inputs["Base Color"]), (tx[1].outputs[0], nm.inputs["Color"]), (nm.outputs[0], b.inputs["Normal"]),
+                 (tx[2].outputs[0], sp.inputs[0]), (sp.outputs[0], b.inputs["Metallic"]), (tx[2].outputs["Alpha"], inv.inputs[1]), (inv.outputs[0], b.inputs["Roughness"])):
+        t.links.new(a, z)
+    return q
+
+
 def bake(name, parts, path, size=1024, samples=24, seed=1, join=True):
     """Join parts, unwrap, bake color/normal/mask and switch to one textured material."""
     parts = list(parts)
@@ -280,20 +299,7 @@ def bake(name, parts, path, size=1024, samples=24, seed=1, join=True):
         return i
     im = write(col, "_color"), write(nrm, "_normal", data=True), write(mask, "_mask", True, True)
 
-    q = kit.mat(name + "_baked", "#ffffff")
-    t = q.node_tree
-    b = next(n for n in t.nodes if n.type == "BSDF_PRINCIPLED")
-    tx = []
-    for i in im:
-        n = t.nodes.new("ShaderNodeTexImage")
-        n.image = i
-        tx.append(n)
-    nm, sp, inv = t.nodes.new("ShaderNodeNormalMap"), t.nodes.new("ShaderNodeSeparateColor"), t.nodes.new("ShaderNodeMath")
-    inv.operation = "SUBTRACT"
-    inv.inputs[0].default_value = 1
-    for a, z in ((tx[0].outputs[0], b.inputs["Base Color"]), (tx[1].outputs[0], nm.inputs["Color"]), (nm.outputs[0], b.inputs["Normal"]),
-                 (tx[2].outputs[0], sp.inputs[0]), (sp.outputs[0], b.inputs["Metallic"]), (tx[2].outputs["Alpha"], inv.inputs[1]), (inv.outputs[0], b.inputs["Roughness"])):
-        t.links.new(a, z)
+    q = textured(name + "_baked", im)
     ob.data.materials.clear()
     ob.data.materials.append(q)
     ob.data.polygons.foreach_set("material_index", [0] * len(ob.data.polygons))

@@ -66,12 +66,18 @@ for ob in [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hi
         hi = Vector([max(v[i] for v in vs) for i in range(3)])
         if not opened and vol < 0:
             warn.append(f"{ob.name}: inside-out piece near {tuple(round(x, 2) for x in c)}")
-        islands.append(dict(ob=ob.name, vs=vs, polys=polys, lo=lo, hi=hi, c=c, open=opened))
+        islands.append(dict(layered=bool(ob.get("layered")), ob=ob.name, vs=vs, polys=polys, lo=lo, hi=hi, c=c, open=opened))
     bm.free()
 
+layered = [i for i in islands if i["layered"]]
 n = len(islands)
 size = max(((max(i["hi"][k] for i in islands) - min(i["lo"][k] for i in islands)) for k in range(3)), default=1)
 tol = size * 0.002
+everything = islands
+if layered:
+    print(f"INFO {len(layered)} pieces of a realistic human: open, floating and flicker checks skipped, look at close-ups instead")
+    islands = [i for i in islands if not i["layered"]]
+    n = len(islands)
 open_n = sum(1 for i in islands if i["open"])
 if open_n:
     warn.append(f"{open_n} open piece(s): holes or single-sided planes are invisible from behind in Unity")
@@ -148,6 +154,6 @@ for (p, q), at in list(bad.items())[:10]:
     warn.append(f"FLICKER: {len(at)} coplanar overlap(s) between {p} and {q}, e.g. near {at[0]}")
 if a.max_tris and total > a.max_tris:
     warn.append(f"{total} triangles is over the budget of {a.max_tris}")
-dims = [round(max(i['hi'][k] for i in islands) - min(i['lo'][k] for i in islands), 2) for k in range(3)] if islands else []
-print(f"STATS tris={total} pieces={n} materials={len(mats)} size_m={dims}")
+dims = [round(max(i['hi'][k] for i in everything) - min(i['lo'][k] for i in everything), 2) for k in range(3)] if everything else []
+print(f"STATS tris={total} pieces={len(everything)} materials={len(mats)} size_m={dims}")
 print("\n".join("WARN " + w for w in warn) if warn else "CHECK OK")

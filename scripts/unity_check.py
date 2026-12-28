@@ -64,13 +64,14 @@ if a.urp:
     import json
     urp_pkg = json.load(open(os.path.join(hit[0], "package.json"), encoding="utf-8"))["version"]
 with open(os.path.join(proj, "Packages", "manifest.json"), "w") as f:
-    f.write('{"dependencies": {"com.unity.modules.animation": "1.0.0", "com.unity.modules.physics": "1.0.0", '
+    f.write('{"dependencies": {"com.unity.modules.animation": "1.0.0", "com.unity.modules.physics": "1.0.0", "com.unity.modules.audio": "1.0.0", '
             '"com.unity.modules.imageconversion": "1.0.0"' + (', "com.unity.render-pipelines.universal": "%s"' % urp_pkg if a.urp else "") + "}}")
 if a.urp:
     with open(os.path.join(proj, "Assets", "Editor", "UrpSetup.cs"), "w") as f:
         f.write(URP)
 shutil.copy(os.path.join(HERE, "UnityCheck.cs"), os.path.join(proj, "Assets", "Editor"))
 shutil.copy(os.path.join(HERE, "..", "unity", "BlenderModelsImporter.cs"), os.path.join(proj, "Assets", "Editor"))
+shutil.copy(os.path.join(HERE, "..", "unity", "BlendsmithFace.cs"), os.path.join(proj, "Assets"))
 for f in a.fbx:
     shutil.copy(f, os.path.join(proj, "Assets", "BlenderModels"))
     # Same as the user copying the FBX together with its textures.

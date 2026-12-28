@@ -8,6 +8,12 @@ You describe what you want. Claude builds it in Blender without opening a window
 
 ![A knight, a ranger, a wizard, a fox and a treasure chest in a forest, all made by the skill](docs/showcase.jpg)
 
+Realistic people, from one sentence each:
+
+![Four realistic people: a bearded man in a jacket, a woman in a striped blouse, an old man in a suit, a worker in overalls](docs/people.jpg)
+
+![The same face neutral, smiling, angry and surprised](docs/face.jpg)
+
 ![Watchtower made by the skill](docs/tower.jpg)
 
 ![Walk cycle made by the skill](docs/walk.jpg)
@@ -24,6 +30,7 @@ The same models inside Unity:
 
 - "Make a low-poly watchtower for my mobile game."
 - "Make a hero character with walk, run, idle and attack animations."
+- "Make a realistic man of 40, big, with a beard, who blinks and talks."
 - "Make a wizard with a long beard, a pointed hat and a glowing staff."
 - "Make a fox that walks and runs."
 - "Make a realistic old treasure chest, wood and rusty iron."
@@ -46,7 +53,7 @@ The same models inside Unity:
 - Claude Code, in the terminal or the desktop app
 - Optional: Unity, for the Unity test (tested on Unity 6000.7, Built-in and URP)
 
-No Blender add-on or MCP server is needed.
+No Blender add-on or MCP server is needed, except for realistic people (next section).
 
 ## Installation
 
@@ -68,12 +75,26 @@ To update later, run `git pull` in that folder. If Blender is installed in an un
 
 Updating from the old name, `blender-mouse-keyboard`? Delete that folder and install again as above.
 
+## Realistic people (optional)
+
+They need one extra download of about 490 MB. Claude asks you first, or you can run it yourself:
+
+```bash
+python scripts/setup_human.py
+```
+
+It installs the free [MPFB](https://extensions.blender.org/add-ons/mpfb/) extension and the skin, eye, hair and clothes packs of the [MakeHuman community](https://static.makehumancommunity.org/assets/assetpacks.html) from their official sites. They are not stored in this repository because of their size, and because MPFB has its own licence (GPL). The packs are CC0: you may use the characters in commercial games.
+
+You get adults of any age and build, clothed, with a full skeleton including fingers, three detail levels, and 52 face shapes with the standard ARKit names.
+
 ## Using the models in Unity
 
 1. Copy [`unity/BlenderModelsImporter.cs`](unity/BlenderModelsImporter.cs) into a folder called `Editor` in your project. You do this once.
 2. Create a folder called `BlenderModels` and copy the `.fbx` into it **together with the files of the same name beside it** (the textures and `_clips.txt`).
 
 Textures, rig and looping are then set up for you. Nothing outside `BlenderModels` is changed. Without the script it also works, but you have to make those settings by hand.
+
+3. For realistic people, copy [`unity/BlendsmithFace.cs`](unity/BlendsmithFace.cs) anywhere in your project and add it to the character. It blinks, looks around, smiles, gets angry, and moves the mouth while an audio source plays.
 
 ## Tips for better results
 
@@ -83,7 +104,7 @@ Textures, rig and looping are then set up for you. Nothing outside `BlenderModel
 
 ## What it is not good at
 
-Realistic humans and faces, fur, simulated cloth and lip sync. Characters and animals are stylized, not photorealistic. For realism, adapting a ready-made model or motion capture works better, and the skill will tell you so.
+Film-quality humans, a likeness of a specific person, animal fur, simulated cloth and exact lip sync. Realistic people are at the level of a mobile or indie game: hair is the weakest part, and the clothes are modern everyday clothes. Animals are stylized. For more, a ready-made model or motion capture works better, and the skill will tell you so.
 
 ## Try it without Claude
 
@@ -92,10 +113,11 @@ python scripts/make.py examples/tower.py --ground
 python scripts/make.py examples/party.py
 python scripts/make.py examples/fox.py
 python scripts/make.py examples/chest.py
+python scripts/make.py examples/human.py      # after setup_human.py
 python scripts/unity_check.py fox.fbx chest.fbx
 ```
 
-The files are written to the current folder. `party.py` makes the ranger; set the environment variable `WHO` to `knight` or `wizard` for the others.
+The files are written to the current folder. `party.py` makes the ranger; set the environment variable `WHO` to `knight` or `wizard` for the others. `human.py` makes the guard; `WHO` can be `worker`, `officer` or `professor`.
 
 ## Files
 
@@ -105,23 +127,27 @@ The files are written to the current folder. `party.py` makes the ranger; set th
 | `references/` | Guides for modeling, animation and working in an open Blender window |
 | `scripts/kit.py` | Building blocks: beveled parts, roofs, arches, colors, FBX export |
 | `scripts/character.py` | Complete characters: faces, hair, hands, clothes, armor |
+| `scripts/human.py` | Realistic people: body, face, skin, beard, clothes, face shapes, detail levels |
+| `scripts/setup_human.py` | One-time download for realistic people |
 | `scripts/textures.py` | Realistic wood, stone, metal, leather and cloth, baked to textures |
 | `scripts/rig.py` | Skeletons for people and four-legged animals, walk, run, idle, custom clips, motion checks |
 | `scripts/review.py` | Renders the review pictures |
 | `scripts/check.py` | Finds geometry defects |
 | `scripts/make.py` | Runs everything with one command |
 | `scripts/unity_check.py` | Tests an FBX in a throwaway Unity project |
-| `unity/` | Import script for your own Unity project |
+| `unity/` | Import script and face controller for your own Unity project |
 | `examples/` | Everything shown on this page |
 
 The first version worked by clicking through Blender with the mouse and keyboard. That mode still exists for when you want to change a scene in an open window.
 
 ## Türkçe
 
-Blendsmith, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar: binalar, eşyalar, yüzlü ve kıyafetli karakterler, hayvanlar, ağaçlar, gerçekçi dokulu nesneler. Blender arka planda, penceresiz çalışır; bu sırada bilgisayarını kullanmaya devam edebilirsin. Claude her sürümün görüntüsüne bakar, hataları düzeltir ve sana `.blend` ile Unity'ye hazır `.fbx` dosyasını verir. Unity kuruluysa sonucu ayrı bir deneme projesinde de kontrol edebilir.
+Blendsmith, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar: binalar, eşyalar, yüzlü ve kıyafetli karakterler, hayvanlar, ağaçlar, gerçekçi dokulu nesneler ve gerçekçi insanlar. Blender arka planda, penceresiz çalışır; bu sırada bilgisayarını kullanmaya devam edebilirsin. Claude her sürümün görüntüsüne bakar, hataları düzeltir ve sana `.blend` ile Unity'ye hazır `.fbx` dosyasını verir. Unity kuruluysa sonucu ayrı bir deneme projesinde de kontrol edebilir.
 
 **Kurulum:** yukarıdaki komutu çalıştır, yeni bir oturum aç ve ne istediğini yaz: "Mobil oyunum için kılıçlı bir şövalye yap, yürüsün ve koşsun."
 
 **Unity'ye aktarma:** `unity/BlenderModelsImporter.cs` dosyasını projende `Editor` adlı bir klasöre bir kez kopyala. Sonra `BlenderModels` adlı bir klasör aç ve `.fbx` dosyasını yanındaki aynı adlı dosyalarla birlikte içine at. Doku, iskelet ve döngü ayarları kendiliğinden yapılır.
 
-**Zayıf olduğu işler:** gerçekçi insan ve yüz, kürk, kumaş simülasyonu, dudak senkronu.
+**Gerçekçi insanlar:** bir kereye mahsus `python scripts/setup_human.py` komutu gerekir (resmi sitelerden yaklaşık 490 MB indirir; Claude önce sana sorar). Sonra "40 yaşında, sakallı, iri bir adam yap" demen yeter. Karakter giyinik gelir, parmakları ve 52 yüz ifadesi vardır. Unity'de `unity/BlendsmithFace.cs` dosyasını karaktere eklersen göz kırpar, etrafa bakar, gülümser ve ses çalarken ağzını oynatır.
+
+**Zayıf olduğu işler:** film kalitesinde insan, belirli bir kişiye birebir benzetme, hayvan kürkü, kumaş simülasyonu, kelimesi kelimesine dudak senkronu.

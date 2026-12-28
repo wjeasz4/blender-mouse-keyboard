@@ -16,8 +16,10 @@ import kit
 SIDES = (("L", 1), ("R", -1))
 
 
-def humanoid(name="Rig", height=1.75, hip_width=None, shoulder_width=None, leg=0.5, head=0.13):
+def humanoid(name="Rig", height=1.75, hip_width=None, shoulder_width=None, leg=0.5, head=0.13, joints=None):
     """Unity-ready humanoid with foot IK. leg and head are fractions of the height.
+
+    joints = {bone: (head, tail)} places bones exactly; {bone: (head, tail, parent)} adds new ones.
 
     For chibi characters try leg=0.36, head=0.33.
     """
@@ -36,7 +38,10 @@ def humanoid(name="Rig", height=1.75, hip_width=None, shoulder_width=None, leg=0
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
 
+    joints = dict(joints or {})
+
     def bone(n, a, b, parent=None, deform=True):
+        a, b = joints.pop(n, (a, b))[:2]
         e = data.edit_bones.new(n)
         e.head, e.tail = a, b
         e.use_deform = deform
@@ -65,6 +70,8 @@ def humanoid(name="Rig", height=1.75, hip_width=None, shoulder_width=None, leg=0
         bone(f"upper_arm.{s}", a, e, f"shoulder.{s}")
         bone(f"forearm.{s}", e, w, f"upper_arm.{s}")
         bone(f"hand.{s}", w, a + d * arm_len, f"forearm.{s}")
+    for n, (a, b, parent) in list(joints.items()):
+        bone(n, a, b, parent)
     bpy.ops.object.mode_set(mode="OBJECT")
     for pb in arm.pose.bones:
         pb.rotation_mode = "QUATERNION"

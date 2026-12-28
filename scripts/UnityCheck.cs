@@ -65,6 +65,9 @@ public static class UnityCheck
         Shoot(b, new Vector3(1, 0, 0));
         Shoot(b, new Vector3(-.75f, .5f, -1));
 
+        var lod = go.GetComponentInChildren<LODGroup>();
+        if (lod) Say($"LOD {name}: " + string.Join(" / ", lod.GetLODs().Select(l => l.renderers.OfType<SkinnedMeshRenderer>().Sum(r => r.sharedMesh.triangles.Length / 3) + " tris at " + l.screenRelativeTransitionHeight.ToString("F2"))));
+        Face(go, name);
         var an = go.GetComponent<Animator>();
         if (clips.Length > 0)
         {
@@ -84,6 +87,36 @@ public static class UnityCheck
             }
         }
         Object.DestroyImmediate(go);
+    }
+
+    // Close-ups of the face shapes, driven by the same component a game would use.
+    static void Face(GameObject go, string name)
+    {
+        var skin = go.GetComponentsInChildren<SkinnedMeshRenderer>().FirstOrDefault(r => r.sharedMesh.GetBlendShapeIndex("eyeBlinkLeft") >= 0);
+        if (!skin) return;
+        var f = go.AddComponent<BlendsmithFace>();
+        f.Find();
+        var head = go.GetComponentsInChildren<Transform>().First(t => t.name == "head");
+        var b = new Bounds(head.position + Vector3.up * .045f, Vector3.one * .19f);
+        foreach (BlendsmithFace.Mood m in System.Enum.GetValues(typeof(BlendsmithFace.Mood)))
+        {
+            if (m == BlendsmithFace.Mood.Sad) continue;
+            f.mood = m; f.blink = false; f.talking = m == BlendsmithFace.Mood.Surprised;
+            for (int i = 0; i < 60; i++) f.Tick(.05f);
+            Shoot(b, new Vector3(.35f, .05f, 1));
+        }
+        f.mood = BlendsmithFace.Mood.Neutral; f.talking = false; f.blink = true;
+        int blinks = 0; bool shut = false; int id = skin.sharedMesh.GetBlendShapeIndex("eyeBlinkLeft");
+        for (int i = 0; i < 1200; i++)
+        {
+            f.Tick(1 / 60f);
+            bool now = skin.GetBlendShapeWeight(id) > 80;
+            if (now && !shut) blinks++;
+            shut = now;
+        }
+        Say($"FACE {name}: {skin.sharedMesh.blendShapeCount} shapes, {blinks} blinks in 20 s");
+        for (int i = 0; i < skin.sharedMesh.blendShapeCount; i++) skin.SetBlendShapeWeight(i, 0);
+        Object.DestroyImmediate(f);
     }
 
     // Speed of the planted foot. It should equal the SPEED printed by the build script.

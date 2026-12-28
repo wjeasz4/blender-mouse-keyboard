@@ -1,6 +1,6 @@
 ---
 name: blendsmith
-description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC, and can test them in Unity. Use for any request to make or fix a 3D model, low-poly or game asset, character, animal, tree, building, prop, weapon, realistic or textured material, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
+description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC, and can test them in Unity. Use for any request to make or fix a 3D model, low-poly or game asset, character, realistic human or face, facial expression, animal, tree, building, prop, weapon, realistic or textured material, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
 ---
 
 # Blender: models and animation, built in the background
@@ -16,6 +16,7 @@ Reply in the user's language, in plain words.
 | Job | Read |
 |---|---|
 | Any model | `references/modeling.md` |
+| Realistic person, face or expression | `references/humans.md` |
 | Rig or animation | also `references/animation.md` |
 | User wants work done in their open Blender window | `references/interface.md` |
 
@@ -25,6 +26,7 @@ Complete, tested build scripts. Read the closest one before writing the first sc
 |---|---|
 | `examples/tower.py` | Building from many parts, one palette texture |
 | `examples/party.py` | Three finished characters from `character.make`: ranger, knight, wizard |
+| `examples/human.py` | Four realistic people from `human.make`, with face shapes and detail levels |
 | `examples/hero.py` | Blocky character from rigid parts, custom attack clip |
 | `examples/fox.py` | Animal: parts fused into one skin, four-legged rig, walk, trot, gallop |
 | `examples/nature.py` | Trees, fir, bush, rocks |
@@ -89,10 +91,11 @@ Never overwrite the user's .blend. Load it in a script with `bpy.ops.wm.open_mai
 ## Limits
 
 - Strong at: buildings, props, weapons, vehicles, environments, stylized characters and animals, trees and rocks, textured hard-surface props, mechanical and stylized motion.
-- Weak at: realistic humans and faces, fur, simulated cloth, lip sync, and acting that needs motion capture. Say so at the start and suggest adapting a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
+- Good at, after a one-time setup: realistic adult humans at game quality (`references/humans.md`).
+- Weak at: film-quality people, a likeness of a specific person, medieval or fantasy clothes on realistic humans, animal fur, simulated cloth, accurate lip sync, and acting that needs motion capture. Say so at the start and suggest a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
 
 ## Delivery
 
 State the file locations, triangle count, size, clip names and movement speeds, and the flaws that remain. Offer to open the .blend in Blender.
 
-For Unity, tell the user to copy the FBX **together with** the files of the same name beside it (`_palette.png`, or `_color`, `_normal` and `_mask.png`, and `_clips.txt`) into a folder called `BlenderModels`, and offer `unity/BlenderModelsImporter.cs` for an `Editor` folder: it sets up the rig, loops and textures automatically. Without it they have to do the steps in `references/animation.md` by hand. Ask before changing anything in their project.
+For Unity, tell the user to copy the FBX **together with** the files of the same name beside it (`_palette.png`, or every `_color`, `_normal` and `_mask.png`, and `_clips.txt`) into a folder called `BlenderModels`, and offer `unity/BlenderModelsImporter.cs` for an `Editor` folder: it sets up the rig, loops and textures automatically. For realistic humans also offer `unity/BlendsmithFace.cs` (blinking, moods, talking). Without the importer they have to do the steps in `references/animation.md` by hand. Ask before changing anything in their project.
