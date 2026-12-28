@@ -75,9 +75,10 @@ def _field(style, p, n, C, R, rng):
     return d.normalized()
 
 
-def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0, paint=True):
+def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0, paint=True, arm=None):
     """Fewer, wider locks with amount < 1 (detail levels); paint=False when the sheet is already painted.
 
+    arm: gives long styles swinging bones (rig.swing, BlendsmithSway.cs).
     skin: the head mesh; w: scalp weight per vertex; block: other meshes the hair rests on."""
     S = STYLES[style]
     rng = np.random.default_rng(seed)
@@ -186,6 +187,9 @@ def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0,
     if paint:
         _paint(sheet, rect, color, style)
 
+    if arm:
+        _hang(arm, ob, np.array([tuple(v) for v in verts]), C, R, lo[2])
+        return ob
     # Follow the head; long hair rests on the shoulders, so its ends follow the chest.
     neck = lo[2] - .03
     z = np.array([v[2] for v in verts])
@@ -196,6 +200,46 @@ def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0,
         if b > .01:
             gc.add([i], float(b), "REPLACE")
     return ob
+
+
+def _hang(arm, ob, V, C, R, nape):
+    """Three chains of two bones: back, left and right."""
+    z0, z1 = nape + .035, float(np.percentile(V[:, 2], 4))
+    if "hair_B_1" not in arm.data.bones:
+        bpy.ops.object.select_all(action="DESELECT")
+        arm.select_set(True)
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        E = arm.data.edit_bones
+        for tag, x, y in (("B", 0, C.y + R * .98), ("L", R * .98, C.y - R * .05), ("R", -R * .98, C.y - R * .05)):
+            near = V[(np.abs(V[:, 2] - z1 - .02) < .03) & (np.hypot(V[:, 0] - x, V[:, 1] - y) < .10)]
+            ex, ey = near[:, :2].mean(0) if len(near) > 5 else (x, y)
+            up = E["head"]
+            for i in (0, 1):
+                b = E.new(f"hair_{tag}_{i + 1}")
+                b.head = (x + (ex - x) * i / 2, y + (ey - y) * i / 2, z0 + (z1 - z0) * i / 2)
+                b.tail = (x + (ex - x) * (i + 1) / 2, y + (ey - y) * (i + 1) / 2, z0 + (z1 - z0) * (i + 1) / 2)
+                b.parent, b.use_connect = up, i > 0
+                up = b
+        bpy.ops.object.mode_set(mode="OBJECT")
+        for b in arm.pose.bones:
+            if b.name.startswith("hair_"):
+                b.rotation_mode = "QUATERNION"
+    ease = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    half = (z0 - z1) / 2
+    a = np.degrees(np.arctan2(V[:, 0] - C.x, V[:, 1] - C.y))              # 0 = back, 90 = left
+    one, two = ease((z0 + .02 - V[:, 2]) / .07), ease((z0 - half * .8 - V[:, 2]) / (half * .6)) * .95
+    side = ease((np.abs(a) - 38) / 34)
+    W = {"head": 1 - one}
+    for tag, s in (("B", 1 - side), ("L", side * (a > 0)), ("R", side * (a <= 0))):
+        W[f"hair_{tag}_1"], W[f"hair_{tag}_2"] = one * s * (1 - two), one * s * two
+    M = np.stack(list(W.values()), 1)
+    M = np.where(M >= np.sort(M, 1)[:, -4][:, None], M, 0)
+    M /= M.sum(1, keepdims=True)
+    for j, n in enumerate(W):
+        g = ob.vertex_groups.new(name=n)
+        for i in np.nonzero(M[:, j] > .01)[0]:
+            g.add([int(i)], float(M[i, j]), "REPLACE")
 
 
 def _rim(faces):

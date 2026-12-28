@@ -5,6 +5,7 @@ plates are wrapped around measured cross sections, so the same outfit fits a thi
 """
 import math
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -255,7 +256,7 @@ class Tailor:
             if trim:
                 self.cord(P[-1], .0035, trim, bones)
 
-    def torso(self, name, z0, top, gap, m, trim=None, keel=0.0, rows=9, n=30, flange=.01, bones=("spine", "chest"), hem=True):
+    def torso(self, name, z0, top, gap, m, trim=None, keel=0.0, rows=9, n=30, flange=.01, bones=("spine", "chest"), hem=True, hides=False):
         """top(angle) gives the height of the upper edge: high at the front and back, low under the arms."""
         T = self.tree(TORSO)
         zs = [z0 + (max(top(0), top(math.pi)) - z0) * j / (rows - 1) for j in range(rows)]
@@ -291,11 +292,31 @@ class Tailor:
                 row.append(p)
             P.append(row)
         self.tuck(C, zs, R, z0, top, n)
+        if hides:
+            H = self.H
+
+            def inside(v):
+                a = math.atan2(v.x, C[0].y - v.y) % (2 * math.pi)
+                a = min(a, 2 * math.pi - a)
+                return z0 + .035 * H < v.z < top(a) - .055 * H and abs(v.x) < abs(self.at("upper_arm.L").x) - .012 * H
+            self.hide("shirt", inside)
         self.add(self.grid(name, P, m), list(bones))
         if trim and hem:
             self.cord(P[0], .004, trim, list(bones))
             self.cord(P[-1], .004, trim, list(bones))
         return P
+
+    def hide(self, name, inside):
+        """Remove cloth that lies completely under another layer: it could only poke through."""
+        for o in self.parts:
+            if o.name.split(".")[0] != name:
+                continue
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            gone = [f for f in bm.faces if all(inside(v.co) for v in f.verts)]
+            bmesh.ops.delete(bm, geom=gone, context="FACES")
+            bm.to_mesh(o.data)
+            bm.free()
 
     def tuck(self, C, zs, R, z0, top, n):
         """Pull the shirt under a plate, so no cloth pokes through it."""
@@ -529,7 +550,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
         hipb = {"hips": 1}
         for i in range(2):
             t.skirt("fauld", waist - .015 * H - i * .035 * H, waist - .065 * H - i * .035 * H, .016 - .004 * i, .05, "metal", "trim", rows=3, n=30, folds=0, bones=hipb)
-        P = t.torso("breastplate", waist - .005 * H, top(neck.z - .022 * H, neck.z - .012 * H), .012, "metal", "trim", keel=.016, hem=False)
+        P = t.torso("breastplate", waist - .005 * H, top(neck.z - .022 * H, neck.z - .012 * H), .012, "metal", "trim", keel=.016, hem=False, hides=True)
         t.torso("belt", waist - .02 * H, lambda a: waist + .006 * H, .018, "leather", rows=3, n=30, flange=0, bones=("hips", "spine"))
         f = min((p for r in P[:1] for p in r), key=lambda p: p.y)
         t.add(kit.box("buckle", (.05, .012, .045), (0, f.y - .019, waist - .033 * H), m=t.mat("trim"), bevel=.005, segs=2), {"hips": .5, "spine": .5})
@@ -550,7 +571,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
         t.gorget("metal", "trim")
     elif style == "ranger":
         t.skirt("tunic", waist, t.at("shin.L").z + .11 * H, .006, .12, "cloth", None)
-        P = t.torso("jerkin", waist - .045 * H, top(neck.z - .045 * H, neck.z - .02 * H), .010, "leather", None, flange=.012, bones=("hips", "spine", "chest"))
+        P = t.torso("jerkin", waist - .045 * H, top(neck.z - .045 * H, neck.z - .02 * H), .010, "leather", None, flange=.012, bones=("hips", "spine", "chest"), hides=True)
         t.cord(P[0], .0035, "trim", ["hips", "spine"])
         t.cord(P[-1], .0035, "leather", ["chest"])
         mid = [r[0] for r in P]
@@ -571,6 +592,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
             t.limb("boot", f"shin.{s}", .22, .97, .010, "leather", None, rows=7, flare=.010)
     else:
         t.skirt("robe", waist, .035 * H, .008, .30, "cloth", "trim", rows=12, folds=.02)
+        t.hide("breeches", lambda v: .13 * H < v.z < hip.z - .05 * H)          # a long robe shows only the ankles
         t.skirt("sash", waist + .012 * H, waist - .012 * H, .008, 0, "leather", None, rows=3, n=36, folds=0, bones={"hips": .6, "spine": .4})
         P = t.torso("mantle", waist + .02 * H, top(neck.z - .03 * H, neck.z - .012 * H), .009, "cape", "trim", flange=.008)
         for s, sg in (("L", 1), ("R", -1)):

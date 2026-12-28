@@ -141,7 +141,7 @@ def _sheet(name, nu, nv, fn, thick, m):
     return k.shade(k.apply_modifiers(o), 60)
 
 
-def _hand(P, arm, s, x, skin, scale):
+def _hand(P, arm, s, x, skin, scale, fist=False):
     w, tip = g.at(arm, "hand." + s), g.at(arm, "hand." + s, 1)
     m, d = k.mat("skin", skin, .75), (tip - w).normalized()
     L, fw = (tip - w).length * scale, Vector((0, -1, 0))
@@ -150,6 +150,12 @@ def _hand(P, arm, s, x, skin, scale):
 
     def seg(pts, flat=1.0, sides=6):
         P.append((k.limb("hand", [(*(w + d * L * a + fw * L * f + out * L * o), L * r) for a, f, o, r in pts], m, sides, len(pts) + 1, flat=flat, cap=.6), b))
+    if fist:                        # closed around a grip that lies across the palm
+        seg([(-.05, 0, 0, .16), (.2, 0, 0, .23), (.45, 0, 0, .26), (.66, 0, -.02, .22)], .6, 8)
+        for f in (-.19, -.065, .065, .19):
+            seg([(.62, f, -.02, .072), (.82, f, -.10, .074), (.90, f, -.27, .07), (.78, f, -.43, .066), (.58, f, -.45, .058)])
+        seg([(.12, .16, -.05, .078), (.30, .29, -.16, .08), (.50, .30, -.36, .072), (.62, .20, -.50, .06)])
+        return
     seg([(-.05, 0, 0, .16), (.2, 0, 0, .24), (.45, 0, 0, .27), (.6, 0, -.01, .23)], .62, 8)
     for f in (-.18, -.06, .065, .185):  # four relaxed fingers
         ln = 1 - abs(f - .03) * .6
@@ -158,17 +164,19 @@ def _hand(P, arm, s, x, skin, scale):
 
 
 def make(name="Hero", height=1.7, head=.2, leg=None, build="normal", skin="#e3a985", eyes="#4a7fa5", hair=("short", "#4a2d1c"),
-         outfit="tunic", colors=None, face=None, hands=1.3, hat=False, extra=None, arm=None):
+         outfit="tunic", colors=None, face=None, hands=1.3, hat=False, extra=None, arm=None, grip=""):
     """Build a complete character. Returns (armature, body mesh).
 
     hair    = (style, color); styles: short, spiky, ponytail, bun, bob, long, bald
     outfit  = "shirt", "tunic", "robe" or "armor"
     colors  = dict overriding: top, top2, pants, boots, belt, metal, cape (cape is only made if given)
     face    = dict: eye_size, brow_angle (+ stern, - gentle), nose, smile, mouth, beard="#color", brow="#color"
+    grip    = "R", "L" or "RL": hands closed around a weapon (see gear.py)
     hat     = True keeps the hair flat, so a hat or helmet from extra fits
     extra   = function(arm, P) that appends (object, bone or [bones]) to P: hats, weapons, bags
     """
     arm = arm or skeleton(name, height, head, leg, build)
+    arm["hands"] = hands
     H, W, D = height, *BUILD[build]
     face = dict(face or {})
     c = dict(top="#3f7f6a", top2="#2f6151", pants="#5b4a3c", boots="#4a3324", belt="#33241a", metal="#aab2bd", gold="#d9a441")
@@ -221,7 +229,7 @@ def make(name="Hero", height=1.7, head=.2, leg=None, build="normal", skin="#e3a9
         cuffm = metal if outfit == "armor" else top2 if outfit in ("robe", "shirt") else boot
         big = 1.72 if outfit == "robe" else 1.0
         P.append((k.limb("cuff", [(*e.lerp(w, .48 if outfit != "shirt" else .84), ar * (1.12 if outfit != "robe" else 1.3)), (*e.lerp(w, .98), ar * .88 * big)], cuffm, 10, 2, cap=.15), "forearm." + s))
-        _hand(P, arm, s, x, skin, hands)
+        _hand(P, arm, s, x, skin, hands, s in grip)
         if outfit == "armor":
             P.append((k.ball("pauldron", (.105 * H * W, .115 * H, .085 * H), (a.x + x * .008 * H, a.y, a.z + .006 * H), (0, 24 * x, 0), metal, 12), "upper_arm." + s))
             P.append((k.ball("elbow", (.07 * H, .06 * H, .075 * H), (e.x, e.y + .02 * H, e.z), m=metal, sides=8), "forearm." + s))

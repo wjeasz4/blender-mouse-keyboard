@@ -326,6 +326,7 @@ def _finish(arm, act, last, loop):
     sc = bpy.context.scene
     sc.frame_start, sc.frame_end = 1, last - 1 if loop else last
     drape(arm, act)
+    swing(arm, act)
     print(f"CLIP {act.name} frames=1-{last} loop={loop}")
     return act
 
@@ -456,6 +457,7 @@ def walk(arm, name="Walk", frames=32, stride=None, stance=0.6, lift=0.07, bob=No
             pose[f"forearm.{s}"] = (-6 + 2 * k * wave(p, 3), 0, 0)
             pose[f"hand.{s}"] = (6 - 3 * k * late, 0, 0)
         _key(arm, round(1 + p * frames), pose)
+    act["speed"] = stride / (stance * frames / bpy.context.scene.render.fps)
     _finish(arm, act, frames + 1, True)
     fps = bpy.context.scene.render.fps
     print(f"SPEED {name}: move the character at {stride / (stance * frames / fps):.2f} m/s in the game")
@@ -503,6 +505,7 @@ def gait(arm, name="Walk", frames=30, kind="walk", stride=None, lift=0.14, bob=0
             "neck": (head_nod * .5 * s2 - g * .3, 0, sway * .3 * c), "head": (-head_nod * .4 * s2 + g * .3, 0, sway * .2 * c),
             "tail1": (4 * s2, 0, tail_wag * .5 * s), "tail2": (4 * s2, 0, tail_wag * math.sin(t - .7)),
             "tail3": (4 * s2, 0, tail_wag * 1.3 * math.sin(t - 1.4))})
+    act["speed"] = stride / (stance * frames / bpy.context.scene.render.fps)
     _finish(arm, act, frames + 1, True)
     print(f"SPEED {name}: move the character at {stride / (stance * frames / bpy.context.scene.render.fps):.2f} m/s in the game")
     return act
@@ -545,6 +548,13 @@ def drape(arm, act, margin=6, swing=5):
                         cb.fcurves.remove(fc)
     H = arm.data.bones["head"].tail_local.z
     need = np.zeros((n + 1, 3))
+    B, back = arm.data.bones, []                              # where the cape lies on the back at rest, tied to the torso bones
+    y0, zn, zh = B["cape1"].head_local.y, B["neck"].head_local.z, B["hips"].head_local.z
+    for i in range(1, 11):
+        z = zn - .05 * H - (zn - zh + .03 * H) * i / 10
+        b = next(b for b in ("chest", "spine", "hips") if z > B[b].head_local.z - (1 if b == "hips" else 0))
+        for x in (-.05 * H, .05 * H):
+            back.append((b, B[b].matrix_local.inverted() @ Vector((x, y0 + .012 * H, z))))
     for k in range(n + 1):
         sc.frame_set(a + k)
         root = cape[0].head.copy()
@@ -558,14 +568,17 @@ def drape(arm, act, margin=6, swing=5):
             hits.append((ft.head.z - .02 * H, ft.head.y + .055 * H))
             th = arm.pose.bones[f"thigh.{s}"]
             hits.append(((th.head.z + th.tail.z) / 2, (th.head.y + th.tail.y) / 2 + .06 * H))
+        for b_, v in back:
+            v = arm.pose.bones[b_].matrix @ v
+            hits.append((v.z, v.y))
         p = root
         for j, v in enumerate(rest):
             top, length = p.z, v.length
             want = math.radians(2)                            # cloth hangs down, however the body leans
             for z, y in hits:
-                if z < top - .02 * H and (top - z) < length * 1.35:
+                if z < top - .02 * H and math.hypot(top - z, y - p.y) < length * 1.35:
                     want = max(want, math.atan2(y - p.y, top - z))
-            want = min(want, math.radians(75))
+            want = min(want, math.radians(88))
             room = max(0.0, p.z - .015 * H - .01 * H * (2 - j)) / length                     # the floor
             want = max(want, math.acos(min(1, room)))
             need[k, j] = want
@@ -611,6 +624,90 @@ def drape(arm, act, margin=6, swing=5):
                 kp.interpolation = "BEZIER"
                 kp.handle_left_type = kp.handle_right_type = "AUTO_CLAMPED"
             if loop and not fc.modifiers:
+                fc.modifiers.new("CYCLES")
+            fc.update()
+    return act
+
+
+def _near(p, a, b):
+    d = b - a
+    t = max(0.0, min(1.0, (p - a).dot(d) / max(d.length_squared, 1e-9)))
+    return a + d * t
+
+
+def swing(arm, act, stiff=.55, drag=.22, weight=1.0):
+    """Long hair (bones hair_*_1, hair_*_2) trails behind the head, hangs down and rests on the shoulders.
+
+    In Unity, BlendsmithSway.cs does the same live, with wind and the real movement of the character.
+    """
+    chains = [[b.name for b in (arm.data.bones[n], *arm.data.bones[n].children_recursive)] for n in arm.data.bones.keys() if n.startswith("hair_") and n.endswith("_1")]
+    if not chains:
+        return act
+    sc, B, P = bpy.context.scene, arm.data.bones, arm.pose.bones
+    arm.animation_data.action = act
+    if act.slots:
+        arm.animation_data.action_slot = act.slots[0]
+    names = {n for c in chains for n in c}
+    for la in act.layers:
+        for st in la.strips:
+            for cb in st.channelbags:
+                for fc in [f for f in cb.fcurves if '"hair_' in f.data_path]:
+                    cb.fcurves.remove(fc)
+    H = B["head"].tail_local.z
+    solid = [("chest", 0, "neck", 0, .080), ("neck", 0, "head", 0, .042), ("upper_arm.L", 0, "upper_arm.R", 0, .045), ("upper_arm.L", 0, "upper_arm.L", 1, .036), ("upper_arm.R", 0, "upper_arm.R", 1, .036),
+             ("spine", 0, "chest", 0, .075)]
+    ends = lambda get: [(get(a, i), get(b, j)) for a, i, b, j, _ in solid]
+    rest = ends(lambda b, i: B[b].tail_local if i else B[b].head_local)
+    size = {n: [min(r * H, (B[n].tail_local - _near(B[n].tail_local, p, q)).length * .98) + (.012 * H if "cape1" in B else 0) for (*_, r), (p, q) in zip(solid, rest)] for n in names}
+    a, b = (int(round(v)) for v in act.frame_range)
+    loop, n = act.use_cyclic, b - a
+    pose = []
+    for k in range(n + 1):
+        sc.frame_set(a + k)
+        pose.append((P["head"].matrix @ B["head"].matrix_local.inverted(), ends(lambda b_, i: (P[b_].tail if i else P[b_].head).copy())))
+    fps = sc.render.fps
+    sub, dt = 2, 1 / fps / 2
+    air = Vector((0, act.get("speed", 0) * .16, 0))
+    tip = {m: pose[0][0] @ B[m].tail_local for m in names}
+    old = dict(tip)
+    order = ([k for _ in range(3) for k in range(n)] + [n]) if loop else [0] * 30 + list(range(n + 1))
+    turn = {}
+    for step, k in enumerate(order):
+        M, caps = pose[k]
+        for _ in range(sub):
+            for c in chains:
+                up, at = M.to_3x3(), M @ B[c[0]].head_local
+                for m in c:
+                    L = B[m].tail_local - B[m].head_local
+                    want = (up @ L).normalized()
+                    p = tip[m] + (tip[m] - old[m]) * (1 - drag) + (want * stiff + Vector((0, 0, -1)) * weight + air) * dt * H / 1.8 * 1.6
+                    p = at + (p - at).normalized() * L.length
+                    for (q0, q1), r in zip(caps, size[m]):
+                        q = _near(p, q0, q1)
+                        if (p - q).length < r:
+                            p = q + (p - q).normalized() * r
+                    p = at + (p - at).normalized() * L.length
+                    old[m], tip[m] = tip[m], p
+                    R = want.rotation_difference((p - at).normalized()).to_matrix() @ up
+                    turn[m] = (up.copy(), R)
+                    up, at = R, p
+        if step >= len(order) - n - 1:
+            f = a + step - (len(order) - n - 1)
+            for m in names:
+                base, R = turn[m]
+                L = B[m].matrix_local.to_3x3()
+                q = (L.inverted() @ base.inverted() @ R @ L).to_quaternion()
+                if q.dot(P[m].rotation_quaternion) < 0:
+                    q.negate()
+                P[m].rotation_quaternion = q
+                P[m].keyframe_insert("rotation_quaternion", frame=f, group=m)
+    for fc in fcurves(act):
+        if '"hair_' in fc.data_path:
+            if loop:
+                kp = fc.keyframe_points                       # share the small rest of the difference between both ends
+                gap = kp[-1].co.y - kp[0].co.y
+                for i in range(min(6, len(kp))):
+                    kp[-1 - i].co.y -= gap * (1 - i / 6)
                 fc.modifiers.new("CYCLES")
             fc.update()
     return act
@@ -727,7 +824,7 @@ def check(arm, act, planted=None):
             warn.append(f"{n} sinks {-low * 100:.1f} cm into the ground")
         step = [(toe[i + 1] - toe[i]).xy for i in range(len(toe) - 1)
                 if max(toe[i].z, toe[i + 1].z) < ground + 0.006 * H]
-        if len(step) > 2:
+        if len(step) > 2 and act.use_cyclic and "library" not in act:
             mean = sum(step, Vector((0, 0))) / len(step)
             slip = max((v - mean).length for v in step)
             if slip > 0.012 * H:
@@ -739,7 +836,7 @@ def check(arm, act, planted=None):
                 miss = max(miss, (arm.pose.bones[n].head - arm.pose.bones[f"ik_foot.{s}"].head).length)
             if miss > 0.01 * H:
                 warn.append(f"leg {s} cannot reach its target by {miss * 100:.1f} cm: lower the hips")
-    for n in deform:
+    for n in [] if "library" in act else deform:
         q = [r[n].to_quaternion() for r in rec]
         v = [math.degrees(q[i].rotation_difference(q[i + 1]).angle) for i in range(len(q) - 1)]
         v = [min(x, 360 - x) for x in v]

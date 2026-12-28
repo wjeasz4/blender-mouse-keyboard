@@ -746,7 +746,7 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         roots = next(w for w, s, _ in grown if s == "roots")
 
         def locks(amount, first=False):
-            return hairdo.grow("hair", base, roots, cut, thin, (0, 0, .75, 1), _rgb(color), [parts["outfit"]] if cut == "long" else (), seed or 1, amount, first)
+            return hairdo.grow("hair", base, roots, cut, thin, (0, 0, .75, 1), _rgb(color), [parts["outfit"]] if cut == "long" else (), seed or 1, amount, first, arm if cut in ("bob", "long") else None)
         full = .5 if mobile else 1
         parts["hair"] = locks(full, True)
         thinner = [locks(full * q) for q in (.45, .18)] if lods else []
