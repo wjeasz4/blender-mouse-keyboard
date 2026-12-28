@@ -131,6 +131,24 @@ public static class UnityCheck
         double first = watch.Elapsed.TotalMilliseconds;
         watch.Reset(); ticks = 0; s.cheap = true; Go(run, 90, 4.2f, Vector3.zero, false);
         Say($"SWAY {name}: {tips.Length} chains, fastest tip {jump:F1} m/s, {full:F2} ms per frame in the Editor, {watch.Elapsed.TotalMilliseconds / ticks:F2} far away, {first:F1} when it comes into view" + (float.IsNaN(jump) || jump > 14 ? "  WARN jitter" : ""));
+        // The whole component as in a game: near = live, far = cheap, very far = the clip moves the cloth.
+        var eye = new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
+        var late = typeof(BlendsmithSway).GetMethod("LateUpdate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var view = eye.GetComponent<Camera>(); view.targetTexture = new RenderTexture(64, 64, 16); view.farClipPlane = 500;
+        string seen = "";
+        foreach (float d in new[] { 5f, 20f, 60f })
+        {
+            if (run ?? idle) Sample(go, run ?? idle, .1f);
+            go.transform.position = Vector3.zero;
+            eye.transform.position = b.center + Vector3.back * d; eye.transform.LookAt(b.center);
+            view.Render(); s.wind = new Vector3(20, 0, 0); s.ResetSway();
+            var before = tips.Select(t => t.position + t.up * .1f).ToArray();
+            for (int i = 0; i < 5; i++) late.Invoke(s, null);
+            float moved = tips.Select((t, i) => (t.position + t.up * .1f - before[i]).magnitude).Max();
+            seen += $" {d:F0} m: {(moved > 1e-5f ? s.cheap ? "cheap" : "full" : "rests")}";
+        }
+        Say($"SWAY {name} by distance:{seen}" + (seen.Contains("5 m: full") && seen.Contains("20 m: cheap") && seen.Contains("60 m: rests") ? "" : "  WARN"));
+        Object.DestroyImmediate(eye);
         AnimationMode.StopAnimationMode(); go.transform.position = Vector3.zero;
         Object.DestroyImmediate(s);
     }

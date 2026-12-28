@@ -355,7 +355,7 @@ class Tailor:
                     v.co.x, v.co.y = c.x + dx * r / have, c.y + dy * r / have
 
     def skirt(self, name, z0, z1, gap, flare, m, trim=None, rows=8, n=48, folds=.012, open_front=0.0, bones=None, hem=.004, live=False):
-        """live: real cloth (rig.drape). Worth its bones for long skirts and robes."""
+        """live: real cloth (rig.drape). live=(top, down): that many rows stay on the hips, then one bone every `down` rows."""
         legs = {"hips", "thigh.L", "thigh.R", "shin.L", "shin.R"}
         T = self.tree(legs | {"spine"})
         C, R = [], []
@@ -387,8 +387,8 @@ class Tailor:
             w = {"hips": 1 - k + .001, "thigh.L": k * l * (1 - m), "thigh.R": k * (1 - l) * (1 - m)}
             return w | ({"shin.L": k * l * m, "shin.R": k * (1 - l) * m} if m else {})
         if live:
-            down = 3
-            bones = cloth(self.arm, P, (rows - 1) % down, (down, n // (8 if self.mobile else 12)), "skirt")
+            top, down = ((rows - 1) % 3, 3) if live is True else live
+            bones = cloth(self.arm, P, top, (down, n // (8 if self.mobile else 12)), "skirt")
         self.last = P, bones or w
         self.add(self.grid(name, P, m, thick=.005, full=True), bones or w)
         if trim:
@@ -605,7 +605,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=(), mobile=Fals
     if style == "knight":
         for s in "LR":
             t.limb("cuisse", f"thigh.{s}", .60, .88, .012, "metal", "trim")
-        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .015, .10, "cloth", "trim")
+        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .015, .10, "cloth", "trim", rows=9, live=(4, 2))      # the upper half is held by the faulds
         hipb = {"hips": 1}
         for i in range(2):
             t.skirt("fauld", waist - .015 * H - i * .035 * H, waist - .065 * H - i * .035 * H, .016 - .004 * i, .05, "metal", "trim", rows=3, n=30, folds=0, bones=hipb)
@@ -629,7 +629,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=(), mobile=Fals
             t.dome("poleyn", k + Vector((0, -.008 * H, 0)), Vector((0, -1, .05)), .040 * H, [(0, 50), (45, 82)], "metal", "trim", {f"thigh.{s}": .5, f"shin.{s}": .5}, n=12)
         t.gorget("metal", "trim")
     elif style == "ranger":
-        t.skirt("tunic", waist, t.at("shin.L").z + .11 * H, .006, .12, "cloth", None)
+        t.skirt("tunic", waist, t.at("shin.L").z + .11 * H, .006, .12, "cloth", None, live=True)
         P = t.torso("jerkin", waist - .045 * H, top(neck.z - .045 * H, neck.z - .02 * H), .010, "leather", None, flange=.012, bones=("hips", "spine", "chest"), hides=True)
         t.cord(P[0], .0035, "trim", ["hips", "spine"])
         t.cord(P[-1], .0035, "leather", ["chest"])

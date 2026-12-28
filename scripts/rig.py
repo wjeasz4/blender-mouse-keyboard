@@ -550,7 +550,7 @@ def idle(arm, name="Idle", frames=90, breath=1.0):
 BODY = [("hips", "spine", .13), ("spine", "chest", .13), ("chest", "neck", .11)] + [
     (a + s, b + s if b else "", r) for s in (".L", ".R") for a, b, r in
     (("thigh", "shin", .095), ("shin", "foot", .078), ("foot", "", .050), ("upper_arm", "forearm", .050), ("forearm", "hand", .048), ("hand", "", .054))]
-LEGS = [(a + s, b + s, r) for s in (".L", ".R") for a, b, r in (("thigh", "shin", .062), ("shin", "foot", .050))]
+LEGS = [(a + s, b + s if b else "", r) for s in (".L", ".R") for a, b, r in (("thigh", "shin", .062), ("shin", "foot", .050), ("foot", "", .044))]
 
 
 def _legs(B, X, H):
@@ -786,7 +786,7 @@ def _cloth(arm, act, tag, pose, wind, air, sub, under):
                     for e in (0, 1):
                         X += lean[m][e] * np.maximum(0, ((G[e] - X) * lean[m][e]).sum(-1, keepdims=True)) * share[e] * free
                     G = G[0] * left + G[1] * (1 - left)
-                    X[1:, :, 2] = np.minimum(X[1:, :, 2], pin[0, :, 2].mean() + .04 * H)         # a high kick does not turn it inside out
+                    X[1:, :, 2] = np.minimum(X[1:, :, 2], max(pin[0, :, 2].mean() + .04 * H, q[0, 0, 2] + .09 * H, q[3, 0, 2] + .09 * H))         # a high kick does not turn it inside out
                     edge = np.stack([-back[..., 1], back[..., 0], 0 * back[..., 0]], -1)
                     X += edge * ((G - X) * edge).sum(-1, keepdims=True) * .1 * free              # and it does not slide off sideways
                 c = [push(v, r, q, back) for v, r in zip(mids(X), rm)]

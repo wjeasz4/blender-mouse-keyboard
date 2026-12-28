@@ -52,7 +52,7 @@ public class BlendsmithSway : MonoBehaviour
         var cam = fullDistance > 0 ? Camera.main : null;
         float far = cam ? (cam.transform.position - transform.position).magnitude * Mathf.Tan(cam.fieldOfView * .00873f) / .577f / fullDistance : 0;
         cheap = far > 1;
-        if (far < 3) foreach (var s in skins) if (s && s.isVisible) { Tick(Time.deltaTime); return; }
+        if (far < 3) foreach (var s in skins) if (s && s.isVisible) { Tick(Application.isPlaying ? Time.deltaTime : 1 / 60f); return; }
         fresh = true;                 // nobody looks: costs nothing
     }
 
@@ -250,7 +250,7 @@ public class BlendsmithSway : MonoBehaviour
                 if (b != null && !all.TryGetValue(b, out q)) return;
                 s.Add(new Body { a = p, b = q, r = r * size, tip = tip * size });
             }
-            if (n.ring) foreach (string e in new[] { ".L", ".R" }) { Add("thigh" + e, "shin" + e, .062f, 0); Add("shin" + e, "foot" + e, .050f, 0); }
+            if (n.ring) foreach (string e in new[] { ".L", ".R" }) { Add("thigh" + e, "shin" + e, .062f, 0); Add("shin" + e, "foot" + e, .050f, 0); Add("foot" + e, null, .044f, .08f); }
             else
             {
             Add("hips", "spine", .13f, 0); Add("spine", "chest", .13f, 0); Add("chest", "neck", .11f, 0);
@@ -424,6 +424,7 @@ public class BlendsmithSway : MonoBehaviour
             int rounds = s.cheap ? 2 : 3;
             float top = .04f * size;
             for (int c = 0; c < C; c++) top += pin[c].y / C;
+            if (ring) top = Mathf.Max(top, Mathf.Max(leg[1].position.y, leg[2].position.y) + .09f * size);
             for (int k = 0; k < rounds; k++)
             {
                 for (int i = 0; i < links.Length; i++)

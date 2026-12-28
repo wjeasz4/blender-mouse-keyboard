@@ -160,8 +160,9 @@ def soldier(t, z):
 @outfit("villager", cloth="#a98f62", pants="#5b4a36", metal="#7d7566", linen="#cdbf9c", leather="#5f4128", vest="#6b4a30", hood="#5a5f3c", fit=.012)
 def villager(t, z):
     H = z.H
-    t.skirt("tunic", z.waist, z.knee + .13 * H, .007, .16, "cloth", None, folds=.016)
+    t.skirt("tunic", z.waist, z.knee + .13 * H, .007, .16, "cloth", None, folds=.016, live=True)
     t.cord(t.last[0][-1], .004, "linen", t.last[1])
+    t.hide("breeches", lambda v: v.z > z.hip - .06 * H)
     P = t.torso("vest", z.waist - .03 * H, z.top(z.neck - .09 * H, z.neck - .025 * H), .010, "vest", None, flange=.012, bones=("hips", "spine", "chest"), hides=True)
     t.cord(P[-1], .0035, "leather", ["chest"])
     B = t.torso("belt", z.waist - .006 * H, lambda a: z.waist + .006 * H, .009, "leather", rows=3, n=30, flange=0, bones=("hips", "spine"))

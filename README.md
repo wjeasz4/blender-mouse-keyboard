@@ -54,7 +54,7 @@ The same models inside Unity:
 
 ![Knight, wizard, fox and chest rendered in Unity](docs/unity.jpg)
 
-Capes, long skirts and robes are real cloth, in every animation and for stylized characters too:
+Capes, skirts, robes and tunics are real cloth, in every animation and for stylized characters too:
 
 ![A running mage, a walking maid, a king kicking and a stylized wizard: each skirt swings around the legs](docs/skirt.jpg)
 
@@ -146,7 +146,7 @@ Textures, rig, looping and cape movement are then set up for you. Nothing outsid
 
 3. For realistic people, copy [`unity/BlendsmithFace.cs`](unity/BlendsmithFace.cs) anywhere in your project and add it to the character. It blinks, looks around, smiles, gets angry, and moves the mouth while an audio source plays. Copy [`unity/BlendsmithSkin.shader`](unity/BlendsmithSkin.shader) too: light then sinks into the skin a little, so faces stop looking like plastic. The import script assigns it by itself (Built-in and URP).
 
-4. For a cape or long hair that reacts to movement and wind, add [`unity/BlendsmithSway.cs`](unity/BlendsmithSway.cs) to the character. `BlendsmithSway.globalWind = new Vector3(3, 0, 1);` sets the wind for everyone. Capes and long skirts are small live cloths. In the Unity Editor on a PC one character costs 0.3 to 0.6 ms per frame with `mobile=True` (about 1 ms in full quality), a quarter of that beyond `fullDistance`, and nothing far away or out of view, where the clip moves the cloth. In the settings `capeStiffness` goes from silk to leather, `capeAir` is how much wind it catches.
+4. For a cape or long hair that reacts to movement and wind, add [`unity/BlendsmithSway.cs`](unity/BlendsmithSway.cs) to the character. `BlendsmithSway.globalWind = new Vector3(3, 0, 1);` sets the wind for everyone. Capes and long skirts are small live cloths. In the Unity Editor on a PC one character costs 0.3 to 0.6 ms per frame with `mobile=True` (about 1 ms in full quality), a quarter to a half of that beyond `fullDistance`, and nothing far away or out of view, where the clip moves the cloth. In the settings `capeStiffness` goes from silk to leather, `capeAir` is how much wind it catches.
 5. For vehicles, add [`unity/BlendsmithVehicle.cs`](unity/BlendsmithVehicle.cs). Wheels roll with the movement, `steer` turns the front wheels, `Open("Door_L", true)` opens a door. Driving itself stays your own code.
 
 ## Tips for better results
@@ -157,7 +157,7 @@ Textures, rig, looping and cape movement are then set up for you. Nothing outsid
 
 ## What it is not good at
 
-Film-quality humans, a likeness of a specific person, close-up animal fur and exact lip sync. Realistic people hold up in a normal game view and in conversations, but not in a film close-up: hair is made of thin locks with painted strands and skin of a 2048 px photo. Capes, long skirts and robes are simulated as cloth; short tunics and jackets follow the legs. In very wild poses a boot can still slip through a hem. Matching a photo works for shape and proportions; fine detail still depends on Claude's eye. The scripts were tested in Unity on a PC, not yet on many phones, so measure a full village or a large crowd on your target device. For more, a ready-made model works better, and the skill will tell you so.
+Film-quality humans, a likeness of a specific person, close-up animal fur and exact lip sync. Realistic people hold up in a normal game view and in conversations, but not in a film close-up: hair is made of thin locks with painted strands and skin of a 2048 px photo. Capes, skirts, robes and tunics are simulated as cloth; hip-length jackets are stiff on purpose. Matching a photo works for shape and proportions; fine detail still depends on Claude's eye. The scripts were tested in Unity on a PC, not yet on many phones, so measure a full village or a large crowd on your target device. For more, a ready-made model works better, and the skill will tell you so.
 
 ## Try it without Claude
 
@@ -233,7 +233,7 @@ Blendsmith, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar: bina
 
 **Orta çağ köyü ve kalabalık:** 2 metrelik düzende birbirine oturan ev, sur, kapı, pazar ve sokak parçaları; sıva, taş veya ahşap. "20 farklı köylü yap" dersen hepsi birbirinden farklı olur ve tek küçük dokuyu paylaşır.
 
-**Rüzgâr:** `unity/BlendsmithSway.cs` dosyasını karaktere eklersen pelerin, uzun etek ve cübbe gerçek kumaş gibi kıvrılır, dalgalanır, bacaklara ve yere takılır; uzun saç da harekete ve rüzgâra canlı tepki verir. `capeStiffness` kumaşın sertliğini, `capeAir` rüzgârı ne kadar tuttuğunu ayarlar.
+**Rüzgâr:** `unity/BlendsmithSway.cs` dosyasını karaktere eklersen pelerin, etek, cübbe ve tunik gerçek kumaş gibi kıvrılır, dalgalanır, bacaklara ve yere takılır; uzun saç da harekete ve rüzgâra canlı tepki verir. `capeStiffness` kumaşın sertliğini, `capeAir` rüzgârı ne kadar tuttuğunu ayarlar.
 
 **Fotoğrafla karşılaştırma:** fotoğraf verirsen Claude modeli aynı açıdan yan yana koyar ve neyin fazla geniş, alçak veya eksik olduğunu ölçer.
 
