@@ -79,6 +79,7 @@ public static class UnityCheck
         {
             Say($"CLIP {clip.name} {clip.length:F2}s loop={clip.isLooping}");
             Feet(go, clip);
+            Cape(go, clip, name);
             for (int i = 0; i < 4; i++)
             {
                 Sample(go, clip, clip.length * i / 4f);
@@ -140,6 +141,17 @@ public static class UnityCheck
             if (v.Count > 3)
                 Say($"FOOT {clip.name} {side}: planted speed {-v.Average():F2} m/s, varies {v.Max() - v.Min():F2}, lowest toe {low:F3} m");
         }
+    }
+
+    // Extra bones are easily lost when a clip becomes humanoid, so measure that the cape still moves.
+    static void Cape(GameObject go, AnimationClip clip, string name)
+    {
+        var c = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "cape3");
+        if (!c) return;
+        Rest();
+        var still = c.localRotation; float most = 0;
+        for (int i = 0; i <= 20; i++) { Sample(go, clip, clip.length * i / 20f * .999f); most = Mathf.Max(most, Quaternion.Angle(still, c.localRotation)); }
+        Say((most < 1 ? "WARN " + name + ": " : "") + $"CAPE {clip.name} swings {most:F0} degrees");
     }
 
     static void Sample(GameObject go, AnimationClip clip, float t)

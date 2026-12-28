@@ -9,7 +9,8 @@ The character faces -Y and its left side (.L) is +X.
 import math
 
 import bpy
-from mathutils import Euler, Quaternion, Vector
+import numpy as np
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 import kit
 
@@ -213,6 +214,12 @@ def bind_soft(arm, parts, name="Body", sharp=7, soften=0):
         for v in ob.data.vertices:
             p = ob.matrix_world @ v.co
             w = [1 / (_seg(p, B[b].head_local, B[b].tail_local) + 1e-3) ** sharp for b in bones]
+            if soften:      # legs must not drag the middle of the chest and belly along
+                for i, b in enumerate(bones):
+                    x = abs(B[b].head_local.x)
+                    if x > .01:
+                        t = max(0, min(1, (abs(p.x) / x - .35) / .5))
+                        w[i] *= t * t * (3 - 2 * t) + 1e-6
             s = sum(w)
             rows.append([x / s for x in w])
         if soften and len(bones) > 1:
@@ -318,6 +325,7 @@ def _finish(arm, act, last, loop):
     act.use_cyclic = loop
     sc = bpy.context.scene
     sc.frame_start, sc.frame_end = 1, last - 1 if loop else last
+    drape(arm, act)
     print(f"CLIP {act.name} frames=1-{last} loop={loop}")
     return act
 
@@ -514,6 +522,179 @@ def idle(arm, name="Idle", frames=90, breath=1.0):
             "upper_arm.L": (1.5 * c, -3 - breath * c, 0), "upper_arm.R": (1.5 * c, 3 + breath * c, 0),
             "forearm.L": (-14 - 2 * c, 0, 0), "forearm.R": (-14 - 2 * c, 0, 0)}
     return clip(arm, name, poses, loop=True)
+
+
+def drape(arm, act, margin=6, swing=5):
+    """Swing the cape bones of a clip so the legs do not kick through the cloth. Call it once per finished clip."""
+    if "cape1" not in arm.data.bones:
+        return act
+    sc = bpy.context.scene
+    arm.animation_data.action = act
+    if act.slots:
+        arm.animation_data.action_slot = act.slots[0]
+    a, b = (int(round(v)) for v in act.frame_range)
+    loop, n = act.use_cyclic, b - a
+    cape = [arm.pose.bones[f"cape{i}"] for i in (1, 2, 3)]
+    for pb in cape:
+        pb.rotation_quaternion = Quaternion()
+    for fc in [f for f in fcurves(act) if '"cape' in f.data_path]:
+        for la in act.layers:
+            for st in la.strips:
+                for cb in st.channelbags:
+                    if fc in list(cb.fcurves):
+                        cb.fcurves.remove(fc)
+    H = arm.data.bones["head"].tail_local.z
+    need = np.zeros((n + 1, 3))
+    for k in range(n + 1):
+        sc.frame_set(a + k)
+        root = cape[0].head.copy()
+        rest = [arm.data.bones[f"cape{i}"].tail_local - arm.data.bones[f"cape{i}"].head_local for i in (1, 2, 3)]
+        hits = []                                             # points at the back of the legs: (height, how far back)
+        for s in "LR":
+            sh, ft = arm.pose.bones[f"shin.{s}"], arm.pose.bones[f"foot.{s}"]
+            for t in (0, .35, .7, 1):
+                p = sh.head.lerp(sh.tail, t)
+                hits.append((p.z, p.y + .045 * H))
+            hits.append((ft.head.z - .02 * H, ft.head.y + .055 * H))
+            th = arm.pose.bones[f"thigh.{s}"]
+            hits.append(((th.head.z + th.tail.z) / 2, (th.head.y + th.tail.y) / 2 + .06 * H))
+        p = root
+        for j, v in enumerate(rest):
+            top, length = p.z, v.length
+            want = math.radians(2)                            # cloth hangs down, however the body leans
+            for z, y in hits:
+                if z < top - .02 * H and (top - z) < length * 1.35:
+                    want = max(want, math.atan2(y - p.y, top - z))
+            want = min(want, math.radians(75))
+            room = max(0.0, p.z - .015 * H - .01 * H * (2 - j)) / length                     # the floor
+            want = max(want, math.acos(min(1, room)))
+            need[k, j] = want
+            p = p + Vector((0, math.sin(want), -math.cos(want))) * length
+    pad = 2 if n < 26 else 3
+    for j in range(3):                                        # cloth is slow: rise early, fall late
+        r = need[:, j]
+        if loop:
+            r = r[:-1]
+            m = np.max([np.roll(r, d) for d in range(-pad, pad + 1)], 0)
+            for _ in range(3):
+                m = (np.roll(m, 1) + m * 2 + np.roll(m, -1)) / 4
+            m = np.append(m, m[0])
+        else:
+            q = np.pad(r, pad, mode="edge")
+            m = np.max([q[pad + d:len(q) - pad + d] for d in range(-pad, pad + 1)], 0)
+            for _ in range(3):
+                q = np.pad(m, 1, mode="edge")
+                m = (q[:-2] + 2 * m + q[2:]) / 4
+        need[:, j] = m
+    t = np.linspace(0, 2 * math.pi, n + 1)
+    step = 2 if n > 8 else 1
+    frames = sorted(set(range(0, n + 1, step)) | {n})
+    for k in frames:
+        sc.frame_set(a + k)
+        prev = cape[0].parent.matrix.to_3x3()
+        for j, pb in enumerate(cape):
+            ang = need[k, j] + math.radians(margin * (.3 + .35 * j)) + (math.radians(swing * .3 * j) * math.sin(2 * t[k] - j) if loop else 0)
+            goal = Vector((math.sin(t[k]) * math.radians(1.5) * j if loop else 0, math.sin(ang), -math.cos(ang))).normalized()
+            R0 = arm.data.bones[pb.name].matrix_local.to_3x3()
+            dir0 = (R0 @ Vector((0, 1, 0))).normalized()
+            world = dir0.rotation_difference(goal).to_matrix() @ R0          # full target orientation in armature space
+            base = prev @ (arm.data.bones[cape[j].parent.name].matrix_local.to_3x3().inverted() @ R0)
+            q = (base.inverted() @ world).to_quaternion()
+            if q.w < 0:
+                q.negate()
+            pb.rotation_quaternion = q
+            pb.keyframe_insert("rotation_quaternion", frame=a + k, group=pb.name)
+            prev = world
+    for fc in fcurves(act):
+        if '"cape' in fc.data_path:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+                kp.handle_left_type = kp.handle_right_type = "AUTO_CLAMPED"
+            if loop and not fc.modifiers:
+                fc.modifiers.new("CYCLES")
+            fc.update()
+    return act
+
+
+MOVES = ("Jump", "Attack", "Punch", "Hit", "Death", "Block", "Wave", "Cheer", "Talk", "Sit")
+
+
+def move_set(arm, *names):
+    """Ready-made clips for humanoids: move_set(arm, "Jump", "Attack") or every one of MOVES. Returns the actions.
+
+    Jump stays in place: the game lifts the character. Sit expects a seat at 28 % of the body height.
+    """
+    H = arm.data.bones["head"].tail_local.z
+
+    def go(x=0, y=0, z=0):
+        return (x * H, y * H, z * H)
+    soft = {"forearm.L": (-14, 0, 0), "forearm.R": (-14, 0, 0), "upper_arm.L": (0, -4, 0), "upper_arm.R": (0, 4, 0), "hips@loc": go(z=-.008)}
+    step = {"ik_foot.L@loc": go(.012, -.09), "ik_foot.R@loc": go(-.018, .09)}
+    ready = {**step, "hips@loc": go(z=-.035), "hips": (0, 0, -8), "chest": (4, 0, -6), "head": (0, 0, 12),
+             "upper_arm.R": (-22, 8, 0), "forearm.R": (-70, 0, 0), "upper_arm.L": (-28, -6, 0), "forearm.L": (-75, 0, 0)}
+
+    def up(x):       # once the arms point up, the sideways angle works the other way round
+        y = -12 if x > -90 else 14
+        return {"upper_arm.L": (x, y, 0), "upper_arm.R": (x, -y, 0)}
+    P = {
+        "Jump": ({1: soft,
+                  7: {"hips@loc": go(y=.02, z=-.12), "spine": (14, 0, 0), "chest": (12, 0, 0), "head": (-18, 0, 0), **up(42), "forearm.L": (-25, 0, 0), "forearm.R": (-25, 0, 0)},
+                  11: {"hips@loc": go(z=-.004), "spine": (-4, 0, 0), "chest": (-5, 0, 0), "head": (-6, 0, 0), **up(-115), "forearm.L": (-25, 0, 0), "forearm.R": (-25, 0, 0)},
+                  16: {"hips@loc": go(z=-.004), "ik_foot.L@loc": go(z=.13), "ik_foot.R@loc": go(y=.045, z=.08), "ik_foot.L": (25, 0, 0), "ik_foot.R": (35, 0, 0), "chest": (6, 0, 0),
+                       "upper_arm.L": (-75, -35, 0), "upper_arm.R": (-75, 35, 0), "forearm.L": (-40, 0, 0), "forearm.R": (-40, 0, 0)},
+                  21: {"hips@loc": go(z=-.012), "ik_foot.L@loc": go(z=.012), "ik_foot.R@loc": go(z=.014), "ik_foot.L": (8, 0, 0), "ik_foot.R": (8, 0, 0),
+                       "upper_arm.L": (-40, -35, 0), "upper_arm.R": (-40, 35, 0), "forearm.L": (-30, 0, 0), "forearm.R": (-30, 0, 0)},
+                  25: {"hips@loc": go(y=.02, z=-.10), "spine": (13, 0, 0), "chest": (10, 0, 0), "head": (-14, 0, 0), "upper_arm.L": (-15, -22, 0), "upper_arm.R": (-15, 22, 0), "forearm.L": (-45, 0, 0), "forearm.R": (-45, 0, 0)},
+                  36: soft}, False, {"head": 1, "hand.L": 2, "hand.R": 2}),
+        "Attack": ({1: ready,
+                    10: {**step, "hips@loc": go(y=.03, z=-.045), "hips": (0, 0, -20), "spine": (-4, 0, -14), "chest": (-8, 0, -20), "head": (6, 0, 44), "upper_arm.R": (-160, 0, -10), "forearm.R": (-65, 0, 0),
+                         "upper_arm.L": (-50, -8, 0), "forearm.L": (-55, 0, 0)},
+                    13: {**step, "hips@loc": go(y=-.045, z=-.065), "hips": (8, 0, 16), "spine": (10, 0, 14), "chest": (14, 0, 18), "head": (-14, 0, -36), "upper_arm.R": (-48, 0, 15), "forearm.R": (-12, 0, 0),
+                         "upper_arm.L": (28, -10, 0), "forearm.L": (-50, 0, 0)},
+                    17: {**step, "hips@loc": go(y=-.048, z=-.07), "hips": (9, 0, 19), "spine": (11, 0, 16), "chest": (16, 0, 20), "head": (-15, 0, -40), "upper_arm.R": (-26, 0, 22), "forearm.R": (-14, 0, 0),
+                         "upper_arm.L": (33, -12, 0), "forearm.L": (-55, 0, 0)},
+                    28: ready}, False, {"head": 1, "forearm.R": 1, "hand.R": 2}),
+        "Punch": ({1: ready,
+                   6: {**ready, "hips": (0, 0, -18), "chest": (4, 0, -20), "head": (0, 0, 32), "upper_arm.R": (25, 14, 0), "forearm.R": (-115, 0, 0)},
+                   9: {**ready, "hips@loc": go(y=-.03, z=-.045), "hips": (5, 0, 14), "spine": (4, 0, 10), "chest": (6, 0, 22), "head": (-4, 0, -40), "upper_arm.R": (-84, 0, 14), "forearm.R": (-8, 0, 0),
+                       "upper_arm.L": (-20, -8, 0), "forearm.L": (-115, 0, 0)},
+                   12: {**ready, "hips@loc": go(y=-.03, z=-.045), "hips": (5, 0, 15), "spine": (4, 0, 10), "chest": (6, 0, 23), "head": (-4, 0, -42), "upper_arm.R": (-82, 0, 15), "forearm.R": (-12, 0, 0),
+                        "upper_arm.L": (-20, -8, 0), "forearm.L": (-115, 0, 0)},
+                   22: ready}, False, {"head": 1}),
+        "Hit": ({1: ready,
+                 5: {**step, "hips@loc": go(y=.045, z=-.05), "hips": (-6, 0, 14), "spine": (-8, 4, 10), "chest": (-10, 6, 14), "neck": (10, 0, 0), "head": (14, 0, 8), "upper_arm.L": (-35, -28, 0),
+                     "upper_arm.R": (-20, 30, 0), "forearm.L": (-55, 0, 0), "forearm.R": (-45, 0, 0)},
+                 11: {**step, "hips@loc": go(y=.02, z=-.055), "hips": (6, 0, 4), "spine": (8, 0, 4), "chest": (10, 0, 4), "head": (6, 0, 4), "upper_arm.L": (-26, -12, 0), "upper_arm.R": (-18, 14, 0),
+                      "forearm.L": (-70, 0, 0), "forearm.R": (-65, 0, 0)},
+                 22: ready}, False, {"head": 1, "hand.L": 2, "hand.R": 2}),
+        "Death": ({1: soft,
+                   7: {"hips@loc": go(y=.03, z=-.03), "spine": (-8, 0, 0), "chest": (-12, 0, 0), "head": (-10, 0, 0), "upper_arm.L": (-30, -35, 0), "upper_arm.R": (-30, 35, 0), "forearm.L": (-40, 0, 0), "forearm.R": (-40, 0, 0)},
+                   15: {"hips@loc": go(y=.14, z=-.22), "hips": (-14, 0, 3), "spine": (4, 0, 0), "chest": (6, 0, 0), "head": (14, 0, 0), "ik_foot.L@loc": go(y=-.02), "ik_foot.R@loc": go(y=.01), "upper_arm.L": (20, -45, 0),
+                        "upper_arm.R": (20, 45, 0), "forearm.L": (-20, 0, 0), "forearm.R": (-20, 0, 0)},
+                   22: {"hips@loc": go(y=.27, z=-.435), "hips": (-42, 0, 3), "spine": (4, 0, 0), "chest": (6, 0, 0), "head": (22, 0, 0), "ik_foot.L@loc": go(.01, -.08, .005), "ik_foot.R@loc": go(-.01, .02, .0),
+                        "ik_foot.L": (-35, 0, 0), "upper_arm.L": (30, -50, 0), "upper_arm.R": (30, 50, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-12, 0, 0)},
+                   29: {"hips@loc": go(y=.29, z=-.445), "hips": (-86, 0, 4), "chest": (-2, 0, 0), "head": (0, 0, 10), "ik_foot.L@loc": go(.02, -.14, .015), "ik_foot.R@loc": go(-.02, .02, .0), "ik_foot.L": (-62, 0, 0),
+                        "upper_arm.L": (4, -55, 0), "upper_arm.R": (4, 48, 0), "forearm.L": (-10, 0, 0), "forearm.R": (-14, 0, 0)},
+                   33: {"hips@loc": go(y=.29, z=-.44), "hips": (-83, 0, 4), "chest": (0, 0, 0), "head": (4, 0, 14), "ik_foot.L@loc": go(.02, -.145, .015), "ik_foot.R@loc": go(-.02, .0, .0), "ik_foot.L": (-64, 0, 0),
+                        "upper_arm.L": (2, -58, 0), "upper_arm.R": (2, 52, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-16, 0, 0)},
+                   42: {"hips@loc": go(y=.29, z=-.445), "hips": (-86, 0, 4), "chest": (-2, 0, 0), "head": (0, 0, 20), "ik_foot.L@loc": go(.02, -.15, .015), "ik_foot.R@loc": go(-.03, -.02, .0), "ik_foot.L": (-66, 0, 0),
+                        "upper_arm.L": (3, -60, 0), "upper_arm.R": (3, 54, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-16, 0, 0)}}, False, None),
+        "Block": ({f: {**ready, "hips@loc": go(z=-.05 + d), "hips": (0, 0, -22), "chest": (8 + d * 200, 0, -8), "head": (0, 0, 26), "upper_arm.L": (-78, 6, 0), "forearm.L": (-85, 0, 0), "upper_arm.R": (-30, 10, 0),
+                       "forearm.R": (-95, 0, 0)} for f, d in ((1, 0), (16, -.006), (31, 0))}, True, None),
+        "Wave": ({f: {**soft, "chest": (0, 3, 0), "head": (0, -5 + a * .06, 0), "upper_arm.R": (-8, 128, 0), "forearm.R": (0, 32 + a, 0), "hand.R": (0, a * .5, 0)}
+                  for f, a in ((1, 22), (8, -22), (15, 22), (22, -22), (29, 22))}, True, {"hand.R": 1}),
+        "Cheer": ({f: {"hips@loc": go(z=-.06 if d else -.004), "spine": (6 * d, 0, 0), "chest": (-6 + 10 * d, 0, 0), "head": (-12 + 8 * d, 0, 0), "upper_arm.L": (-150 + 45 * d, 26 - 8 * d, 0), "upper_arm.R": (-150 + 45 * d, -26 + 8 * d, 0),
+                       "forearm.L": (-25 - 50 * d, 0, 0), "forearm.R": (-25 - 50 * d, 0, 0)} for f, d in ((1, 1), (8, 0), (15, 1), (22, 0), (29, 1))}, True, {"hand.L": 1, "hand.R": 1}),
+        "Talk": ({1: soft,
+                  14: {**soft, "chest": (3, 0, 5), "head": (4, 0, 6), "upper_arm.L": (-24, -10, 0), "forearm.L": (-78, -12, 0), "hand.L": (-8, 0, 0)},
+                  28: {**soft, "chest": (1, 0, -4), "head": (-3, 4, -6), "upper_arm.L": (-18, -14, 0), "forearm.L": (-60, -22, 0), "upper_arm.R": (-22, 12, 0), "forearm.R": (-72, 16, 0)},
+                  44: {**soft, "chest": (3, 0, -6), "head": (5, 0, -4), "upper_arm.R": (-28, 8, 0), "forearm.R": (-84, 6, 0), "hand.R": (10, 0, 0)},
+                  60: {**soft, "chest": (0, 0, 2), "head": (-2, -4, 3), "upper_arm.R": (-14, 10, 0), "forearm.R": (-46, 12, 0), "upper_arm.L": (-10, -8, 0), "forearm.L": (-34, 0, 0)},
+                  76: soft}, True, {"head": 2, "hand.L": 3, "hand.R": 3}),
+        "Sit": ({f: {"hips@loc": go(y=.20, z=-.225 - d * .002), "hips": (-4, 0, 0), "spine": (6 + d, 0, 0), "chest": (5 - 2 * d, 0, 0), "head": (-4 + d, 0, 3 * d), "ik_foot.L@loc": go(.015), "ik_foot.R@loc": go(-.015),
+                     "upper_arm.L": (-30, -4, 0), "upper_arm.R": (-30, 4, 0), "forearm.L": (-42, 6, 0), "forearm.R": (-42, -6, 0)} for f, d in ((1, 0), (30, 1), (60, 0))}, True, None),
+    }
+    return [clip(arm, n, *P[n]) for n in (names or MOVES)]
 
 
 # ---------- checking ----------

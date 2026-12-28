@@ -82,6 +82,10 @@ out = os.path.dirname(os.path.abspath(a.fbx[0]))
 with open(os.path.join(proj, "out.txt"), "w", encoding="utf-8") as f:
     f.write(out)
 
+for f in a.fbx:
+    old = os.path.splitext(os.path.abspath(f))[0] + "_unity.png"
+    if os.path.exists(old):
+        os.remove(old)
 log = os.path.join(proj, "check.log")
 t = time.time()
 try:
@@ -93,5 +97,9 @@ text = open(log, encoding="utf-8", errors="replace").read()
 for ln in text.splitlines():
     if ln.startswith("UC ") or "error CS" in ln or "No valid Unity Editor license" in ln:
         print(ln[3:] if ln.startswith("UC ") else ln)
+for f in a.fbx[1:]:      # Unity writes every sheet next to the first model
+    sheet = os.path.splitext(os.path.basename(f))[0] + "_unity.png"
+    if os.path.dirname(os.path.abspath(f)) != out and os.path.exists(os.path.join(out, sheet)):
+        shutil.move(os.path.join(out, sheet), os.path.join(os.path.dirname(os.path.abspath(f)), sheet))
 print(f"UNITY EXIT {code} in {time.time() - t:.0f}s, log: {log}")
 sys.exit(0 if code == 0 else 1)

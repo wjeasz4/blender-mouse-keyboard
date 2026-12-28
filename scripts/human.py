@@ -20,14 +20,17 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.kdtree import KDTree
 
+import hair as hairdo
 import kit
 import rig
 import textures
+import wardrobe
 
 _M = {}
 RACES = ("caucasian", "african", "asian")
 # Hair grown on the skin itself: (length in meters, layers, how dark the skin under it is)
-FUR = {"stubble": (0, 0, .42), "short": (.006, 5, .8), "full": (.02, 8, .9), "moustache": (.007, 5, .8), "buzz": (.004, 4, .85)}
+FUR = {"stubble": (0, 0, .42), "short": (.006, 5, .8), "full": (.02, 8, .9), "moustache": (.007, 5, .8), "buzz": (.004, 4, .85),
+       "roots": (0, 0, .94)}
 # Pairs that make faces different from each other: (decrease, increase, how far a random face may go)
 FACE = [("head-oval", "head-square", .6), ("head-round", "head-rectangular", .5), ("head-triangular", "head-invertedtriangular", .4),
         ("nose-scale-horiz-decr", "nose-scale-horiz-incr", .6), ("nose-scale-vert-decr", "nose-scale-vert-incr", .5),
@@ -70,6 +73,7 @@ def options():
     d = _mpfb()["data"]
     for kind in ("clothes", "hair", "skins", "eyebrows"):
         print("OPTIONS", kind, " ".join(sorted(x for x in os.listdir(os.path.join(d, kind)) if os.path.isdir(os.path.join(d, kind, x)))))
+    print("OPTIONS grown hair buzz", " ".join(hairdo.STYLES))
     print("OPTIONS eyes", " ".join(sorted(os.path.basename(p)[:-6] for p in glob.glob(os.path.join(d, "eyes", "materials", "*.mhmat")))))
     print("OPTIONS face", " ".join(sorted(t for t in _M["targets"] if t.split("-")[0] in {"head", "nose", "mouth", "chin", "eyebrows", "forehead", "neck", "l"})))
 
@@ -208,7 +212,7 @@ def _skin(name, mhmat, path, size, base, grown):
     for w, style, color in grown:
         dark = FUR[style][2]
         a = _paint(base, w, size)
-        a = _blur(a * a * (3 - 2 * a), max(1, size // 700))[..., None] * dark * (.65 + .35 * dots[..., None])
+        a = _blur(a * a * (3 - 2 * a), max(1, size // 700))[..., None] * dark * ((.65 + .35 * dots[..., None]) if style != "roots" else (.93 + .07 * dots[..., None]))
         col[..., :3] = col[..., :3] * (1 - a) + (_rgb(color) * .85 + col[..., :3] * .1) * a
     lum = col[..., :3] @ np.array([.3, .59, .11], np.float32)
     r = max(2, size // 512)
@@ -531,25 +535,39 @@ def _age(years):
     return .5 + (y - 25) / 130 if y >= 25 else .1875 + (y - 10) / 48
 
 
+def _join(ob, *more):
+    """Add meshes to ob, which keeps its name, parent and modifiers."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in (ob, *more):
+        o.hide_set(False)
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.join()
+    return ob
+
+
 # ---------- the character ----------
 
 def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5, race="caucasian", face=None, seed=None,
-         skin=None, eyes="brown", hair=("short02", "#3a281b"), beard=None, brows=None, outfit=None, shoes="shoes02",
-         path=None, size=2048, lods=True):
+         skin=None, eyes="brown", hair=("crop", "#3a281b"), beard=None, brows=None, outfit=None, shoes=None, colors=None,
+         path=None, size=2048, lods=True, mobile=False):
     """Build one clothed adult and return the armature.
 
     age 18-90 years, height in meters, muscle/weight 0-1 (0.5 is average).
     race: one of RACES or a mix such as {"asian": .5, "caucasian": .5}.
     face: {"nose-hump-incr": .5, ...}, see options(). seed: a random but repeatable face on top.
     hair and beard: None, a name, or (name, "#color"). beard: "stubble", "short", "full", "moustache".
-    hair="buzz" is a very short cut; the other hair names are in options().
+    hair styles: buzz, crop, messy, part, slick, curly, bob, long (grown lock by lock); options() lists the ready-made ones.
     path: start of the texture file names, default <name>.
     """
+    size = min(size, 1024) if mobile else size
     P = _mpfb()
     H, T, A = P["human"], P["target"], P["asset"]
     man = gender in ("male", "man", 1, 1.0)
     height = height or (1.78 if man else 1.66)
     outfit = outfit or ("male_casualsuit05" if man else "female_casualsuit01")
+    fantasy = outfit if outfit in wardrobe.STYLES else None
+    shoes = shoes or ("shoes03" if fantasy else "shoes02")
     mix = race if isinstance(race, dict) else {race: 1}
     path = os.path.abspath(path or name)
     tag = os.path.basename(path)      # materials and texture files share this name, Unity links them by it
@@ -590,13 +608,17 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
 
     def pair(v, default):
         return (v, default) if isinstance(v, str) else v
-    mats = {"outfit": wear("outfit", outfit, "clothes", "Clothes"), "shoes": wear("shoes", shoes, "clothes", "Clothes")}
-    color, grown = "#3a281b", []
+    mats = {} if fantasy else {"outfit": wear("outfit", outfit, "clothes", "Clothes")}
+    mats["shoes"] = wear("shoes", shoes, "clothes", "Clothes")
+    color, grown, cut = "#3a281b", [], None
     if hair:
         hair, color = pair(hair, color)
         if hair in FUR:
             grown.append((region["scalp"], hair, color))
             hair = None
+        elif hair in hairdo.STYLES:
+            cut, hair = hair, None
+            grown.append((region["scalp"], "roots", "#" + "".join(f"{int(int(color[i:i + 2], 16) * .62):02x}" for i in (1, 3, 5))))
         else:
             mats["hair"] = wear("hair", hair, "hair", "Hair")
     if beard:
@@ -671,6 +693,15 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
                 joints[f"{f}{i}.{S}"] = (p(f"{f}_0{i}_{a}"), p(f"{f}_0{i}_{a}", 1), f"{f}{i - 1}.{S}" if i > 1 else f"hand.{S}")
     arm = rig.humanoid(name + "_Rig", height, joints=joints)
 
+    if fantasy:
+        parts["outfit"], cover = wardrobe.dress(base, arm, fantasy, colors, path + "_Armor", tag + "_Armor", size, [parts["shoes"]])
+        scalp = np.ones(len(base.data.vertices), bool)
+        scalp[list(cover)] = False
+        _drop(base, verts=cover)
+        if scalp.sum() != len(base.data.vertices):
+            raise RuntimeError("skin vertices were lost while removing hidden parts")
+        grown = [(w[scalp], s_, c_) for w, s_, c_ in grown]
+
     # Textures: skin, one opaque sheet, one see-through sheet.
     if not skin:
         r = max(mix, key=mix.get)
@@ -680,7 +711,8 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         raise SystemExit(f"Skin '{skin}' not found. human.options() lists the names.")
     skin_mat = _skin(tag + "_Skin", found[0], path + "_Skin", size, base, grown)
     solid, thin = _Sheet(size), _Sheet(size)
-    solid.put(parts["outfit"], mats["outfit"], (0, 0, .75, 1), .18)
+    if not fantasy:
+        solid.put(parts["outfit"], mats["outfit"], (0, 0, .75, 1), .18)
     solid.put(parts["shoes"], mats["shoes"], (.75, .5, .25, .5), .42)
     solid.put(parts["eyes"], mats["eyes"], (.75, .25, .25, .25), .93, lift=.8, calm=.5)
     solid.put(parts["teeth"], mats["teeth"], (.75, 0, .125, .25), .6, warm=(1, .95, .85))
@@ -689,22 +721,38 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         thin.put(parts["hair"], mats["hair"], (0, 0, .75, 1), .3, color, True)
     if beard:
         thin.put(parts["beard"], mats["beard"], (.75, 0, .25, .5), .3, bcolor, True)
-    for i, (w, style, c) in enumerate(grown):
+    if cut:
+        roots = next(w for w, s, _ in grown if s == "roots")
+
+        def locks(amount, first=False):
+            return hairdo.grow("hair", base, roots, cut, thin, (0, 0, .75, 1), _rgb(color), [parts["outfit"]] if cut == "long" else (), seed or 1, amount, first)
+        full = .5 if mobile else 1
+        parts["hair"] = locks(full, True)
+        thinner = [locks(full * q) for q in (.45, .18)] if lods else []
+    for i, (w, style, c) in enumerate(sorted(grown, key=lambda q: q[1] in ("stubble", "roots"))):
         ob = _fur(f"fur{i}", base, w, style, c, thin, (.75, 0, .25, .5) if i == 0 else (.5, 0, .25, .5))
         if ob:
             parts[f"fur{i}"] = ob
     thin.put(parts["brows"], mats["brows"], (.75, .5, .25, .25), .3, color, True)
     thin.put(parts["lashes"], mats["lashes"], (.75, .75, .25, .25), .3, "#140e0a", True)
+    for i, ob in enumerate(thinner if cut else ()):
+        parts[f"hair{i + 1}"] = ob
     solid = solid.material(tag + "_Outfit", path + "_Outfit")
     thin = thin.material(tag + "_Hair", path + "_Hair", True)
     for k, ob in parts.items():
+        if k == "outfit" and fantasy:
+            continue
         ob.data.materials.append(skin_mat if k == "skin" else solid if k in ("outfit", "shoes", "eyes", "teeth", "tongue") else thin)
         for q in ob.data.polygons:
             q.use_smooth, q.material_index = True, 0
         for a in [a for a in ob.data.uv_layers if a != ob.data.uv_layers.active]:
             ob.data.uv_layers.remove(a)
         ob.data.uv_layers.active.name = "UVMap"
-    _reduce(parts["teeth"], 3000)
+    _reduce(parts["teeth"], 2000 if mobile else 3000)
+    if mobile:
+        for k, most in (("skin", 8500), ("outfit", 7000), ("shoes", 1000), ("eyes", 700), ("tongue", 150), ("hair", 3200), ("fur0", 2200), ("fur1", 1500)):
+            if k in parts and not (k == "hair" and cut):
+                _reduce(parts[k], most)
 
     def merge(new, keys):
         obs = [parts[k] for k in keys if k in parts]
@@ -718,12 +766,14 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         return rig._parent(arm, obs[0])
     tail = "_LOD0" if lods else ""
     whole = [merge(name + tail, ("skin", "eyes", "teeth", "tongue", "brows", "lashes", "beard", "fur0", "fur1")),
-             merge(name + "_Outfit" + tail, ("outfit", "shoes", "hair"))]
-    for ob in set(bpy.data.objects) - before - set(whole) - {arm}:
+             merge(name + "_Outfit" + tail, ("outfit", "shoes") if cut else ("outfit", "shoes", "hair"))]
+    keep = {parts[k] for k in ("hair", "hair1", "hair2") if k in parts} if cut else set()
+    for ob in set(bpy.data.objects) - before - set(whole) - keep - {arm}:
         bpy.data.objects.remove(ob)
     tris = [sum(len(q.vertices) - 2 for q in ob.data.polygons) for ob in whole]
     out = [sum(tris)]
     for n, ratio in ((1, .4), (2, .13)) if lods else ():
+        total = 0
         for ob, t in zip(whole, tris):
             c = ob.copy()
             c.data = ob.data.copy()
@@ -731,10 +781,23 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
             c.name = c.data.name = ob.name.replace("_LOD0", f"_LOD{n}")
             if c.data.shape_keys:
                 c.shape_key_clear()
-            _reduce(c, t * ratio)
+            if fantasy and ob is whole[1]:
+                if n == 2 or mobile:
+                    fine = c.data.attributes.get("fine")
+                    _drop(c, faces=[i for i, d in enumerate(fine.data) if d.value] if fine else None)
+                _reduce(c, max(t * ratio, 2600 if n == 1 else 1900))
+            else:
+                _reduce(c, max(t * ratio, 1500))
+            if cut and ob is whole[1]:
+                c = _join(c, parts[f"hair{n}"])
+            c["layered"] = True
             c.hide_render = True
             c.hide_set(False)
-        out.append(round(sum(tris) * ratio))
+            total += sum(len(q.vertices) - 2 for q in c.data.polygons)
+        out.append(total)
+    if cut:
+        out[0] += sum(len(q.vertices) - 2 for q in parts["hair"].data.polygons)
+        whole[1] = _join(whole[1], parts["hair"])
     k = whole[0].data.shape_keys
     print(f"HUMAN {name}: {height:.2f} m, skin {skin}, triangles per level {out}, {len(k.key_blocks) - 1 if k else 0} face shapes")
     return arm

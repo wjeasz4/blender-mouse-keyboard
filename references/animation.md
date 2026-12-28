@@ -41,6 +41,7 @@ clips = [g.gait(a, "Walk"), g.gait(a, "Trot", 18, "trot"), g.gait(a, "Run", 14, 
 - `g.walk(a)`: planted feet move at constant speed, so they do not slide. The docstring has settings for running, heavy and sneaking gaits.
 - `hold="R"` in `g.walk` keeps the arm with a weapon or staff steady. Without it a sword swings through the body.
 - `g.idle(a)`: breathing and weight shift.
+- `g.move_set(a, "Jump", "Attack")`: ready-made clips for people, or all ten without names: Jump, Attack, Punch, Hit, Death, Block, Wave, Cheer, Talk, Sit. Attack is a right-hand slash that fits a sword or an empty hand. Jump stays in place, because the game lifts the character. Sit needs a seat at 28 % of the body height. Check them on the finished character: thick armor or a wide body can need larger arm angles.
 - They print `SPEED`: the game must move the character at exactly that speed, or the feet will slide in game. Pass it on to the user.
 
 Do not ship the defaults for every character. Personality comes from lean, arm_swing, sway, frames and foot_gap.

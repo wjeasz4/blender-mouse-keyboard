@@ -59,8 +59,25 @@ public class BlenderModelsImporter : AssetPostprocessor
         var m = (ModelImporter)assetImporter;
         var info = Info();
         var clips = m.defaultClipAnimations;
+        // Humanoid clips drop every bone that is not part of a human body. Keep the cape moving.
+        AvatarMask all = null;
+        var paths = m.transformPaths;
+        if (paths.Any(p => p.EndsWith("/cape1")))
+        {
+            all = new AvatarMask { transformCount = paths.Length };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                all.SetTransformPath(i, paths[i]);
+                all.SetTransformActive(i, paths[i].Contains("/cape"));
+            }
+        }
         foreach (var c in clips)
         {
+            if (all)
+            {
+                c.maskType = ClipAnimationMaskType.CreateFromThisModel;
+                c.ConfigureClipFromMask(all);
+            }
             c.name = c.takeName.Substring(c.takeName.LastIndexOf('|') + 1);
             c.loopTime = info.Contains(c.name + " loop");
             c.lockRootRotation = c.lockRootHeightY = c.lockRootPositionXZ = true;

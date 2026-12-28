@@ -17,7 +17,7 @@ It installs MPFB from extensions.blender.org and five asset packs from files.mak
 import kit as k, rig as g, human as h
 k.reset()
 arm = h.make("Guard", gender="male", age=42, height=1.84, muscle=.65, weight=.55, race="caucasian", seed=3,
-             beard="short", hair=("short02", "#3b2a1c"), eyes="brown", outfit="male_casualsuit05", shoes="shoes02", path="guard")
+             beard="short", hair=("crop", "#3b2a1c"), eyes="brown", outfit="male_casualsuit05", shoes="shoes02", path="guard")
 g.check(arm, g.idle(arm)); g.check(arm, g.walk(arm))
 g.rest(arm); k.save("guard.blend"); k.export_fbx("guard.fbx")
 ```
@@ -26,10 +26,21 @@ Turn the user's words into numbers: "a big bearded man of 40" is `age=40, beard=
 
 - `h.options()` prints every outfit, shoe, hair, skin, eye and face setting.
 - `seed` gives a different, repeatable face. Try three or four seeds and choose; it is the cheapest way to a face that fits. `face={"nose-hump-incr": .5, "l-cheek-bones-incr": .6}` steers it. A setting starting with `l-` is copied to the right side.
-- Grown hair, painted on the skin plus thin layers, follows the face shapes: beard `stubble`, `short`, `full`, `moustache`, and hair `buzz`. Prefer these to the beards in the packs, which look like modelled leaves.
+- Hair is grown lock by lock: `crop`, `messy`, `part`, `slick`, `curly`, `bob`, `long`, plus the very short `buzz`. Beards: `stubble`, `short`, `full`, `moustache`. Prefer these to the ready-made ones in the packs, which look like helmets. The packs are still useful for a ponytail (`ponytail01`), a braid (`braid01`) or an afro (`afro01`). A new haircut is one line in `hair.STYLES`.
+- Fantasy clothes: `outfit="knight"`, `"ranger"` or `"mage"`, see below.
 - `race` can be a mix: `{"asian": .5, "caucasian": .5}`. `skin` overrides the automatic choice.
 - Adults only, always clothed.
 - Do not copy a real person's face from a photo unless it is the user's own and they ask for it, and then say it will only be a rough resemblance.
+
+## Fantasy clothes
+
+```python
+arm = h.make("Knight", outfit="knight", colors={"cape": "#1f3a6e", "cloth": "#1f3a6e", "trim": "#c0c4cc", "rust": .3}, path="knight")
+```
+
+`scripts/wardrobe.py` measures the body and builds the outfit around it, so any age, build and gender fits. Colors: `cloth`, `pants`, `metal`, `trim`, `leather`, `cape`; `rust` 0 to 1; `cape=None` leaves the cape out (the hood of ranger and mage uses its color, so give those a cape). A new outfit is a new branch in `dress()` made of the same pieces: `shell` (cloth grown from the skin), `torso`, `limb`, `dome`, `skirt`, `foot`, `cape`, `cord`.
+
+The cape has three bones. `rig.clip`, `rig.walk` and the ready-made clips call `rig.drape`, which keeps the cloth clear of the legs and the floor. If you key a clip by hand, call `g.drape(arm, action)` at the end. Every fantasy character has a fourth material, `<path>_Armor_baked`, and takes about 50 seconds to build because the armor is baked. Look at a raised knee and at the armpits: that is where cloth pokes through first.
 
 ## Judging a face
 
@@ -37,10 +48,11 @@ The review sheet shows the whole body, where a face is 40 pixels high. Always re
 
 ## For phones
 
-- `<name>_LOD0` has 35,000 to 53,000 triangles, `_LOD1` about 40 % and `_LOD2` about 13 % of that. Unity makes a LOD Group from the names. The face shapes exist only on LOD0.
+- `mobile=True` is the version for phones: about 25,000 triangles up close, 9,000 and 4,000 farther away, 1024 px textures, still with all face shapes. Use it unless the user wants close-ups on a strong device.
+- Without it, `<name>_LOD0` has 35,000 to 67,000 triangles, `_LOD1` about 40 % and `_LOD2` about 13 % of that. Unity makes a LOD Group from the names. The face shapes exist only on LOD0.
 - Use LOD0 for one or two people close to the camera. For crowds, delete LOD0 and use the others.
 - `size=1024` makes textures four times lighter; good for anything not seen in close-up. A full beard adds about 16,000 triangles, a short one about 8,000.
-- Three materials, five draw calls at LOD0.
+- Three materials, five draw calls at LOD0; fantasy clothes add one of each.
 
 ## In Unity
 

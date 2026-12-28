@@ -1,6 +1,6 @@
 ---
 name: blendsmith
-description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC, and can test them in Unity. Use for any request to make or fix a 3D model, low-poly or game asset, character, realistic human or face, facial expression, animal, tree, building, prop, weapon, realistic or textured material, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
+description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC, and can test them in Unity. Use for any request to make or fix a 3D model, low-poly or game asset, character, realistic human, knight or face, hair, armor, cape, facial expression, animal, tree, building, prop, weapon, realistic or textured material, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
 ---
 
 # Blender: models and animation, built in the background
@@ -27,6 +27,7 @@ Complete, tested build scripts. Read the closest one before writing the first sc
 | `examples/tower.py` | Building from many parts, one palette texture |
 | `examples/party.py` | Three finished characters from `character.make`: ranger, knight, wizard |
 | `examples/human.py` | Four realistic people from `human.make`, with face shapes and detail levels |
+| `examples/fantasy.py` | Realistic knight, ranger and mage: tailored armor and cape, all ready-made clips, light version for phones |
 | `examples/hero.py` | Blocky character from rigid parts, custom attack clip |
 | `examples/fox.py` | Animal: parts fused into one skin, four-legged rig, walk, trot, gallop |
 | `examples/nature.py` | Trees, fir, bush, rocks |
@@ -91,8 +92,8 @@ Never overwrite the user's .blend. Load it in a script with `bpy.ops.wm.open_mai
 ## Limits
 
 - Strong at: buildings, props, weapons, vehicles, environments, stylized characters and animals, trees and rocks, textured hard-surface props, mechanical and stylized motion.
-- Good at, after a one-time setup: realistic adult humans at game quality (`references/humans.md`).
-- Weak at: film-quality people, a likeness of a specific person, medieval or fantasy clothes on realistic humans, animal fur, simulated cloth, accurate lip sync, and acting that needs motion capture. Say so at the start and suggest a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
+- Good at, after a one-time setup: realistic adult humans at game quality, in modern or fantasy clothes (`references/humans.md`).
+- Weak at: film-quality people, a likeness of a specific person, animal fur, simulated cloth, accurate lip sync, and acting that needs motion capture. Say so at the start and suggest a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
 
 ## Delivery
 
