@@ -605,7 +605,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=(), mobile=Fals
     if style == "knight":
         for s in "LR":
             t.limb("cuisse", f"thigh.{s}", .60, .88, .012, "metal", "trim")
-        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .015, .10, "cloth", "trim", rows=9, live=(4, 2))      # the upper half is held by the faulds
+        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .015, .10, "cloth", "trim", rows=9, live=(2, 2))
         hipb = {"hips": 1}
         for i in range(2):
             t.skirt("fauld", waist - .015 * H - i * .035 * H, waist - .065 * H - i * .035 * H, .016 - .004 * i, .05, "metal", "trim", rows=3, n=30, folds=0, bones=hipb)
@@ -650,8 +650,9 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=(), mobile=Fals
             t.foot(s, "leather", None, 1)
             t.limb("boot", f"shin.{s}", .22, .97, .010, "leather", None, rows=7, flare=.010)
     else:
-        t.skirt("robe", waist, .035 * H, .008, .30, "cloth", "trim", rows=12, folds=.02, live=True)
-        t.hide("breeches", lambda v: hip.z - .25 * H < v.z < hip.z - .05 * H)
+        t.skirt("robe", waist, .035 * H, .008, .30, "cloth", "trim", rows=10, folds=.02, live=True)       # rows - 1 = 3 x 3: hangs from the waist, above the hip joints
+        t.hide("breeches", lambda v: v.z > hip.z - .31 * H)
+        t.hide("shirt", lambda v: v.z < waist - .02 * H and abs(v.x) < .13 * H)
         t.skirt("sash", waist + .012 * H, waist - .012 * H, .008, 0, "leather", None, rows=3, n=36, folds=0, bones={"hips": .6, "spine": .4})
         P = t.torso("mantle", waist + .02 * H, top(neck.z - .03 * H, neck.z - .012 * H), .009, "cape", "trim", flange=.008)
         for s, sg in (("L", 1), ("R", -1)):

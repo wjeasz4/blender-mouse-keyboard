@@ -560,7 +560,7 @@ def _legs(B, X, H):
     k = k * k * (3 - 2 * k) * .97
     l = np.clip(.5 + X[:, 0] / (hx * 1.7), 0, 1)
     m = np.clip((knee + .04 * H - X[:, 2]) / (.12 * H), 0, .9)
-    near = lambda s: np.clip(1 + s * X[:, 0] / (hx * 1.3), 0, 1)
+    near = lambda s: np.clip(1.6 + s * X[:, 0] / (hx * 1.3), 0, 1)
     return [(near(s), {"hips": 1 - k, "thigh" + e: k * (1 - m), "shin" + e: k * m}) for e, s in ((".L", 1), (".R", -1))], l
 
 
@@ -605,6 +605,37 @@ def _outside(X, S, thick):
     return m.reshape(out.shape)
 
 
+def _through(X, q, r, lean, most):
+    """Where a leg has gone through a skirt, bring that piece of cloth back in front of the leg. X[row, column], q[bone, end]."""
+    A, D = X[:-1], X[1:]
+    B, C = np.roll(A, -1, 1), np.roll(D, -1, 1)
+    rows, cols = A.shape[:2]
+    i, j = np.mgrid[:rows, :cols]
+    k = (j + 1) % cols
+    ids = np.concatenate([np.stack([i, j, i, k, i + 1, k], -1).reshape(-1, 6), np.stack([i, j, i + 1, k, i + 1, j], -1).reshape(-1, 6)])
+    T = np.concatenate([np.stack([A, B, C], 2).reshape(-1, 3, 3), np.stack([A, C, D], 2).reshape(-1, 3, 3)])
+    e1, e2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+    out = np.zeros_like(X)
+    for s in range(len(q)):
+        u, d = q[s, 0], q[s, 1] - q[s, 0]
+        h = np.cross(d, e2)
+        det = (e1 * h).sum(-1)
+        det = np.where(np.abs(det) < 1e-12, 1e-12, det)
+        o = u - T[:, 0]
+        a = (o * h).sum(-1) / det
+        g = np.cross(o, e1)
+        b, t = (d * g).sum(-1) / det, (e2 * g).sum(-1) / det
+        for n in np.nonzero((a >= 0) & (b >= 0) & (a + b <= 1) & (t > 0) & (t < 1))[0]:
+            for y, x in ids[n].reshape(3, 2):
+                w = lean[s * 2 // len(q), y, x]
+                p = X[y, x] - u
+                p = p - d * np.clip(p @ d / max(d @ d, 1e-9), 0, 1)
+                m = w * np.clip(r[s] - p @ w, 0, most)
+                if m @ m > out[y, x] @ out[y, x]:
+                    out[y, x] = m
+    return out
+
+
 def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
     """Simulate cape and long skirt as real cloth and store them in the bones cape<column>_<row> and skirt<column>_<row>.
 
@@ -637,8 +668,8 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
         net = _cloth(arm, act, t, pose, np.array(wind, float), air, sub, under)
         under = net[1] if t == "skirt" else None
         done.append(net)
-    keys = sorted(set(range(0, n + 1, 2 if n > 8 else 1)) | {n})
     for t, (names, film, rest, base) in zip(tags, done):
+        keys = sorted(set(range(0, n + 1, 2 if n > 8 and t == "cape" else 1)) | {n})             # legs are fast: a skirt needs every frame
         _keep(arm, act, names, film, rest, base, t == "skirt", keys, pose, a)
     return act
 
@@ -706,7 +737,7 @@ def _cloth(arm, act, tag, pose, wind, air, sub, under):
             at = {b: p[b][0] @ np.array(B[b].matrix_local.inverted()) for _, w in W for b in w}
             goals.append(np.stack([sum(v[:, None] * (R4 @ at[b].T)[:, :3] for b, v in w.items()).reshape(rest.shape) for _, w in W]))
             v = np.stack([sum(v[:, None] * (O4 @ at[b].T)[:, :3] for b, v in w.items()).reshape(rest.shape) for _, w in W])
-            v[..., 2] = np.maximum(v[..., 2], 0)                                                 # a raised thigh lifts the cloth
+            v[..., 2] = np.clip(v[..., 2], 0, .5)                                                # a raised thigh lifts the cloth
             lean.append(v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-6))
     ground = act.get("floor")
     dt = 1 / sc.render.fps / sub
@@ -785,10 +816,12 @@ def _cloth(arm, act, tag, pose, wind, air, sub, under):
                     G = goals[k] + (goals[m] - goals[k]) * t
                     for e in (0, 1):
                         X += lean[m][e] * np.maximum(0, ((G[e] - X) * lean[m][e]).sum(-1, keepdims=True)) * share[e] * free
+                    high = G[..., 2].max(0) + .06 * H                                            # and never stays up when the legs are down again
                     G = G[0] * left + G[1] * (1 - left)
-                    X[1:, :, 2] = np.minimum(X[1:, :, 2], max(pin[0, :, 2].mean() + .04 * H, q[0, 0, 2] + .09 * H, q[3, 0, 2] + .09 * H))         # a high kick does not turn it inside out
+                    X[1:, :, 2] = np.minimum(np.minimum(X[1:, :, 2], high[1:]), max(pin[0, :, 2].mean() + .04 * H, *(min(max(q[j, 0, 2], q[j, 1, 2]), q[j, 0, 2] + .10 * H) + .09 * H for j in (0, 3))))         # a high kick does not turn it inside out
                     edge = np.stack([-back[..., 1], back[..., 0], 0 * back[..., 0]], -1)
                     X += edge * ((G - X) * edge).sum(-1, keepdims=True) * .1 * free              # and it does not slide off sideways
+                    X += _through(X, q, big[:, 0, 0], lean[m], .02 * H) * free
                 c = [push(v, r, q, back) for v, r in zip(mids(X), rm)]
                 X[1:] += c[0]
                 X[1:-1] += c[0][1:]

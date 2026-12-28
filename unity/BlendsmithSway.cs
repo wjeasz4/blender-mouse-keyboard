@@ -287,7 +287,7 @@ public class BlendsmithSway : MonoBehaviour
                 float z = Vector3.Dot(x[i] - mid, up), k = Mathf.SmoothStep(0, 1, (.03f * size - z) / (.12f * size)) * .97f;
                 float h = Vector3.Dot(x[i] - mid, side) / wide, m = Mathf.Clamp((knee + .04f * size - z) / (.12f * size), 0, .9f);
                 legWeight[0][i] = 1 - k; legWeight[1][i] = legWeight[2][i] = k * (1 - m); legWeight[3][i] = legWeight[4][i] = k * m;
-                left[i] = Mathf.Clamp01(.5f + h / 1.7f); share[0][i] = Mathf.Clamp01(1 + h / 1.3f); share[1][i] = Mathf.Clamp01(1 - h / 1.3f);
+                left[i] = Mathf.Clamp01(.5f + h / 1.7f); share[0][i] = Mathf.Clamp01(1.6f + h / 1.3f); share[1][i] = Mathf.Clamp01(1.6f - h / 1.3f);
                 Vector3 o = Vector3.ProjectOnPlane(x[N - cols + i % cols] - centre, up).normalized;
                 outward[i] = chest.InverseTransformDirection(o);
                 for (int b = 0; b < 5; b++) { inLeg[b][i] = leg[b].InverseTransformPoint(x[i]); outLeg[b][i] = leg[b].InverseTransformDirection(o); }
@@ -312,7 +312,7 @@ public class BlendsmithSway : MonoBehaviour
             for (int e = 0; e < 2; e++) for (int i = cols; i < x.Length; i++)          // a raised thigh lifts the cloth
             {
                 Vector3 o = lean[e][i];
-                o.y = Mathf.Max(0, o.y); lean[e][i] = o.normalized;
+                o.y = Mathf.Clamp(o.y, 0, .5f); lean[e][i] = o.normalized;
             }
         }
 
@@ -424,7 +424,7 @@ public class BlendsmithSway : MonoBehaviour
             int rounds = s.cheap ? 2 : 3;
             float top = .04f * size;
             for (int c = 0; c < C; c++) top += pin[c].y / C;
-            if (ring) top = Mathf.Max(top, Mathf.Max(leg[1].position.y, leg[2].position.y) + .09f * size);
+            if (ring) for (int e = 1; e < 3; e++) top = Mathf.Max(top, Mathf.Min(Mathf.Max(leg[e].position.y, leg[e + 2].position.y), leg[e].position.y + .10f * size) + .09f * size);
             for (int k = 0; k < rounds; k++)
             {
                 for (int i = 0; i < links.Length; i++)
@@ -442,9 +442,10 @@ public class BlendsmithSway : MonoBehaviour
                     Vector3 o = chest.TransformDirection(outward[i]), edge = new Vector3(-o.z, 0, o.x), p = Vector3.zero;
                     for (int e = 0; e < 2; e++) p += lean[e][i] * (Mathf.Max(0, Vector3.Dot(goal[e][i] - x[i] - p, lean[e][i])) * share[e][i]);
                     p += edge * (Vector3.Dot(Vector3.Lerp(goal[1][i], goal[0][i], left[i]) - x[i] - p, edge) * .1f);
-                    p.y = Mathf.Min(p.y, top - x[i].y);                  // a high kick does not turn it inside out
+                    p.y = Mathf.Min(p.y, Mathf.Min(top, Mathf.Max(goal[0][i].y, goal[1][i].y) + .06f * size) - x[i].y);      // a high kick does not turn it inside out, and it never stays up
                     x[i] += p; old[i] += p;
                 }
+                if (ring) Through();
                 for (int j = 0; j < body.Length; j++)
                 {
                     for (int i = C; i < N; i++)
@@ -469,6 +470,41 @@ public class BlendsmithSway : MonoBehaviour
             Vector3 p = Push(j, (x[a] + x[b]) * .5f, Mathf.Min(room[j * N + a], room[j * N + b]), to);
             x[a] += p; old[a] += p;
             if (b >= cols) { x[b] += p; old[b] += p; }
+        }
+
+        // Where a leg has gone through the skirt, bring that piece of cloth back in front of the leg: _through() in rig.py.
+        void Through()
+        {
+            for (int j = 0; j < body.Length; j++)
+            {
+                int e = j * 2 / body.Length;
+                Vector3 u = body[j].p, d = body[j].d;
+                for (int i = 0; i < rows * cols; i++)
+                {
+                    int k = i % cols < cols - 1 ? i + 1 : i + 1 - cols;
+                    if (Hits(u, d, x[i], x[k], x[k + cols])) { Front(j, e, i); Front(j, e, k); Front(j, e, k + cols); }
+                    if (Hits(u, d, x[i], x[k + cols], x[i + cols])) { Front(j, e, i); Front(j, e, k + cols); Front(j, e, i + cols); }
+                }
+            }
+        }
+
+        static bool Hits(Vector3 u, Vector3 d, Vector3 p, Vector3 q, Vector3 r)
+        {
+            Vector3 e1 = q - p, e2 = r - p, h = Vector3.Cross(d, e2), o = u - p;
+            float det = Vector3.Dot(e1, h);
+            if (Mathf.Abs(det) < 1e-12f) return false;
+            float a = Vector3.Dot(o, h) / det;
+            if (a < 0 || a > 1) return false;
+            Vector3 g = Vector3.Cross(o, e1);
+            float b = Vector3.Dot(d, g) / det, t = Vector3.Dot(e2, g) / det;
+            return b >= 0 && a + b <= 1 && t > 0 && t < 1;
+        }
+
+        void Front(int j, int e, int i)
+        {
+            if (i < cols) return;
+            Vector3 p = lean[e][i] * Mathf.Clamp(body[j].r - Vector3.Dot(Away(j, x[i]), lean[e][i]), 0, .02f * size);
+            x[i] += p; old[i] += p;
         }
 
         // Whatever is in front of a limb goes to its back.
