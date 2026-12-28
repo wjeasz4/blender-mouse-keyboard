@@ -108,7 +108,7 @@ Never overwrite the user's .blend. Load it in a script with `bpy.ops.wm.open_mai
 
 - Strong at: buildings, props, weapons, vehicles, environments, stylized characters and crowds, animals and creatures, trees and rocks, textured hard-surface props, recorded human motion from the library.
 - Good at, after a one-time setup: realistic adult humans at game quality, in modern or fantasy clothes (`references/humans.md`).
-- Weak at: film-quality people, a likeness of a specific person, close-up animal fur, loose robes and skirts (capes are real cloth), accurate lip sync, and acting that is not in the motion library. Say so at the start and suggest a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
+- Weak at: film-quality people, a likeness of a specific person, close-up animal fur, accurate lip sync, and acting that is not in the motion library. Say so at the start and suggest a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
 
 ## Delivery
 

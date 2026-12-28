@@ -65,7 +65,7 @@ public class BlenderModelsImporter : AssetPostprocessor
     static bool Extra(string path)
     {
         string n = path.Substring(path.LastIndexOf('/') + 1);
-        return n.StartsWith("cape") || n.StartsWith("hair_") || n.StartsWith("bowstring") || n == "jaw";
+        return n.StartsWith("cape") || n.StartsWith("skirt") || n.StartsWith("hair_") || n.StartsWith("bowstring") || n == "jaw";
     }
 
     void OnPreprocessAnimation()

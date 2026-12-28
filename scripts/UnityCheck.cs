@@ -96,15 +96,15 @@ public static class UnityCheck
     // The live hair and cape: standing, running, side wind, just stopped.
     static void Sway(GameObject go, string name, Bounds b, AnimationClip[] clips)
     {
-        if (!go.GetComponentsInChildren<Transform>().Any(t => t.name == "cape0_1" || t.name.StartsWith("hair_"))) return;
+        if (!go.GetComponentsInChildren<Transform>().Any(t => t.name == "cape0_1" || t.name == "skirt0_1" || t.name.StartsWith("hair_"))) return;
         var s = go.AddComponent<BlendsmithSway>();
         s.Find();
-        var tips = go.GetComponentsInChildren<Transform>().Where(t => t.name.StartsWith("cape") && t.childCount == 0 || t.name.StartsWith("hair_") && t.childCount == 0).ToArray();
+        var tips = go.GetComponentsInChildren<Transform>().Where(t => (t.name.StartsWith("cape") || t.name.StartsWith("skirt")) && t.childCount == 0 || t.name.StartsWith("hair_") && t.childCount == 0).ToArray();
         var run = clips.FirstOrDefault(c => c.name == "Run") ?? clips.FirstOrDefault(c => c.name == "Jog") ?? clips.FirstOrDefault(c => c.name == "Walk");
         var idle = clips.FirstOrDefault(c => c.name == "Idle") ?? run;
         Bounds bb = b; bb.Expand(b.size.y * .3f);
-        Vector3 at = Vector3.zero; float jump = 0, time = 0;
-        void Go(AnimationClip c, int frames, float speed, Vector3 wind)
+        Vector3 at = Vector3.zero; float jump = 0, time = 0; var watch = new System.Diagnostics.Stopwatch(); int ticks = 0;
+        void Go(AnimationClip c, int frames, float speed, Vector3 wind, bool shoot = true)
         {
             s.wind = wind;
             var was = tips.Select(t => go.transform.InverseTransformPoint(t.position + t.up * .1f)).ToArray();
@@ -113,7 +113,7 @@ public static class UnityCheck
                 time += 1 / 60f; at += Vector3.forward * speed / 60;
                 if (c) Sample(go, c, time % (c.length * .999f));
                 go.transform.position = at;
-                s.Tick(1 / 60f);
+                watch.Start(); s.Tick(1 / 60f); watch.Stop(); ticks++;
                 for (int j = 0; j < tips.Length; j++)
                 {
                     Vector3 p = go.transform.InverseTransformPoint(tips[j].position + tips[j].up * .1f);
@@ -121,10 +121,13 @@ public static class UnityCheck
                     was[j] = p;
                 }
             }
+            if (!shoot) return;
             var c2 = bb; c2.center += at; Shoot(c2, new Vector3(1, .12f, -.55f));
         }
         Go(idle, 90, 0, Vector3.zero); Go(run, 90, 4.2f, Vector3.zero); Go(idle, 90, 0, new Vector3(6, 0, 2)); Go(idle, 40, 0, Vector3.zero);
-        Say($"SWAY {name}: {tips.Length} chains, fastest tip {jump:F1} m/s" + (float.IsNaN(jump) || jump > 14 ? "  WARN jitter" : ""));
+        double full = watch.Elapsed.TotalMilliseconds / ticks;
+        watch.Reset(); ticks = 0; s.cheap = true; Go(run, 90, 4.2f, Vector3.zero, false);
+        Say($"SWAY {name}: {tips.Length} chains, fastest tip {jump:F1} m/s, {full:F2} ms per frame in the Editor, {watch.Elapsed.TotalMilliseconds / ticks:F2} far away" + (float.IsNaN(jump) || jump > 14 ? "  WARN jitter" : ""));
         AnimationMode.StopAnimationMode(); go.transform.position = Vector3.zero;
         Object.DestroyImmediate(s);
     }
@@ -201,12 +204,12 @@ public static class UnityCheck
     // Extra bones are easily lost when a clip becomes humanoid, so measure that the cape still moves.
     static void Cape(GameObject go, AnimationClip clip, string name)
     {
-        var c = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "cape4_3") ?? go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name.StartsWith("hair_") && x.name.EndsWith("_2"));
+        var c = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "cape4_3") ?? go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "skirt0_2") ?? go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name.StartsWith("hair_") && x.name.EndsWith("_2"));
         if (!c) return;
         Rest();
         var still = c.localRotation; float most = 0;
         for (int i = 0; i <= 20; i++) { Sample(go, clip, clip.length * i / 20f * .999f); most = Mathf.Max(most, Quaternion.Angle(still, c.localRotation)); }
-        Say((most < 1 ? "WARN " + name + ": " : "") + $"{(c.name == "cape4_3" ? "CAPE" : "HAIR")} {clip.name} swings {most:F0} degrees");
+        Say((most < 1 ? "WARN " + name + ": " : "") + $"{(c.name == "cape4_3" ? "CAPE" : c.name == "skirt0_2" ? "SKIRT" : "HAIR")} {clip.name} swings {most:F0} degrees");
     }
 
     static void Sample(GameObject go, AnimationClip clip, float t)

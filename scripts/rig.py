@@ -546,15 +546,31 @@ def idle(arm, name="Idle", frames=90, breath=1.0):
     return clip(arm, name, poses, loop=True)
 
 
-# What a cape can touch: (from bone, to bone, radius for a body of height 1)
+# What cloth can touch: (from bone, to bone, radius for a body of height 1)
 BODY = [("hips", "spine", .13), ("spine", "chest", .13), ("chest", "neck", .11)] + [
     (a + s, b + s if b else "", r) for s in (".L", ".R") for a, b, r in
     (("thigh", "shin", .095), ("shin", "foot", .078), ("foot", "", .050), ("upper_arm", "forearm", .050), ("forearm", "hand", .048), ("hand", "", .054))]
+LEGS = [(a + s, b + s, r) for s in (".L", ".R") for a, b, r in (("thigh", "shin", .062), ("shin", "foot", .050))]
 
 
-def _frames(X):
+def _legs(B, X, H):
+    """How a skirt at the points X follows the legs: [(share, {bone: weight}) for left and right], and the share of the left leg in the middle line."""
+    crotch, knee, hx = B["thigh.L"].head_local.z, B["shin.L"].head_local.z, abs(B["thigh.L"].head_local.x)
+    k = np.clip((crotch + .03 * H - X[:, 2]) / (.12 * H), 0, 1)
+    k = k * k * (3 - 2 * k) * .97
+    l = np.clip(.5 + X[:, 0] / (hx * 1.7), 0, 1)
+    m = np.clip((knee + .04 * H - X[:, 2]) / (.12 * H), 0, .9)
+    near = lambda s: np.clip(1 + s * X[:, 0] / (hx * 1.3), 0, 1)
+    return [(near(s), {"hips": 1 - k, "thigh" + e: k * (1 - m), "shin" + e: k * m}) for e, s in ((".L", 1), (".R", -1))], l
+
+
+def _across(X, ring):
+    return (np.roll(X, -1, 1) - np.roll(X, 1, 1)) / 2 if ring else np.gradient(X, axis=1)
+
+
+def _frames(X, ring=False):
     """Orientation of every piece of cloth between two rows of points: across, down, out."""
-    across = np.gradient(X, axis=1)
+    across = _across(X, ring)
     y = X[1:] - X[:-1]
     y /= np.linalg.norm(y, axis=-1, keepdims=True)
     t = across[1:] + across[:-1]
@@ -563,18 +579,43 @@ def _frames(X):
     return np.stack([np.cross(y, n), y, n], -1)
 
 
-def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
-    """Simulate the cape as real cloth and store it in the bones cape<column>_<row>. Call it once per finished clip.
+def _outside(X, S, thick):
+    """How far points must move sideways to lie outside the ring S[row, column] of a skirt."""
+    out = np.zeros_like(X)
+    mid = S.mean(1)
+    z = mid[:, 2]
+    p = X.reshape(-1, 3)
+    t = np.interp(-p[:, 2], -z, np.arange(len(z)))
+    i = np.minimum(t.astype(int), len(z) - 2)
+    f = (t - i)[:, None]
+    c = mid[i] * (1 - f) + mid[i + 1] * f
+    R = (S[i] * (1 - f[..., None]) + S[i + 1] * f[..., None] - c[:, None])[..., :2]
+    d = (p - c)[:, :2]
+    l = np.maximum(np.linalg.norm(d, axis=-1), 1e-6)
+    u = (d / l[:, None])[:, None]
+    A, B = R, np.roll(R, -1, 1)
+    cr = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    e = B - A
+    den = cr(u, e)
+    ok = (cr(A, u) * cr(B, u) <= 0) & (np.abs(den) > 1e-9)
+    far = np.where(ok, cr(A, e) / np.where(np.abs(den) > 1e-9, den, 1), 0).max(1) + thick
+    hit = (far > l) & (p[:, 2] < z[0]) & (p[:, 2] > z[-1] - .02)
+    m = np.zeros_like(p)
+    m[hit, :2] = (u[:, 0] * (far - l)[:, None])[hit]
+    return m.reshape(out.shape)
 
-    A net of points hangs from the shoulders, keeps its size, folds, catches the wind of the movement (act["speed"]) and
-    slides over legs, arms, back and ground. In Unity, BlendsmithSway.cs runs the same cloth live.
+
+def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
+    """Simulate cape and long skirt as real cloth and store them in the bones cape<column>_<row> and skirt<column>_<row>.
+
+    Call it once per finished clip. A net of points hangs from the shoulders (or a ring from the hips), keeps its size, folds,
+    catches the wind of the movement (act["speed"]) and slides over legs, arms, back and ground; the cape also lies on the skirt.
+    In Unity, BlendsmithSway.cs runs the same cloth live.
     """
     B, P = arm.data.bones, arm.pose.bones
-    if "cape0_1" not in B:
+    tags = [t for t in ("skirt", "cape") if t + "0_1" in B]
+    if not tags:
         return act
-    cols = sum(1 for b in B if re.fullmatch(r"cape\d+_1", b.name))
-    rows = sum(1 for b in B if re.fullmatch(r"cape0_\d+", b.name))
-    names = [[f"cape{c}_{r + 1}" for c in range(cols)] for r in range(rows)]
     sc = bpy.context.scene
     arm.animation_data.action = act
     if act.slots:
@@ -582,17 +623,52 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
     for la in act.layers:
         for st in la.strips:
             for cb in st.channelbags:
-                for fc in [f for f in cb.fcurves if '"cape' in f.data_path]:
+                for fc in [f for f in cb.fcurves if '"cape' in f.data_path or '"skirt' in f.data_path]:
                     cb.fcurves.remove(fc)
+    a, b = (int(round(v)) for v in act.frame_range)
+    n = b - a
+    used = sorted({q for t in BODY for q in t[:2] if q in B} | {"hips", "chest"})
+    pose = []
+    for k in range(n + 1):
+        sc.frame_set(a + k)
+        pose.append({q: (np.array(P[q].matrix), np.array(P[q].tail)) for q in used})
+    done, under = [], None
+    for t in tags:
+        net = _cloth(arm, act, t, pose, np.array(wind, float), air, sub, under)
+        under = net[1] if t == "skirt" else None
+        done.append(net)
+    keys = sorted(set(range(0, n + 1, 2 if n > 8 else 1)) | {n})
+    for t, (names, film, rest, base) in zip(tags, done):
+        _keep(arm, act, names, film, rest, base, t == "skirt", keys, pose, a)
+    return act
+
+
+def _cloth(arm, act, tag, pose, wind, air, sub, under):
+    B, sc = arm.data.bones, bpy.context.scene
+    ring, base = tag == "skirt", "hips" if tag == "skirt" else "chest"
+    cols = sum(1 for b in B if re.fullmatch(tag + r"\d+_1", b.name))
+    rows = sum(1 for b in B if re.fullmatch(tag + r"0_\d+", b.name))
+    names = [[f"{tag}{c}_{r + 1}" for c in range(cols)] for r in range(rows)]
     H = B["head"].tail_local.z
     rest = np.array([[B[n].head_local for n in r] for r in names] + [[B[n].tail_local for n in names[-1]]])
     long = np.linalg.norm(rest[1:] - rest[:-1], axis=-1)
-    links = [(np.s_[:-1, :], np.s_[1:, :], 1.0, 1.0), (np.s_[1:, :-1], np.s_[1:, 1:], 1.0, .35), (np.s_[1:, :-1], np.s_[:-1, 1:], .5, .1), (np.s_[:-1, :-1], np.s_[1:, 1:], .5, .1),      # down, across, two diagonals
-             (np.s_[1:, :-2], np.s_[1:, 2:], .5, .3), (np.s_[:-2, :], np.s_[2:, :], .5, .12)]                                               # and against sharp bends
+    g = np.arange((rows + 1) * cols).reshape(rows + 1, cols)
+    links = []
+
+    def tie(dr, dc, first, pull, shove):
+        """Every point with the one dr rows below and dc columns further."""
+        i = g[first:rows + 1 - dr]
+        j = np.roll(g, -dc, 1)[first + dr:]
+        if not ring and dc:
+            i, j = (i[:, :-dc], j[:, :-dc]) if dc > 0 else (i[:, -dc:], j[:, -dc:])
+        links.append((np.unravel_index(i.ravel(), g.shape), np.unravel_index(j.ravel(), g.shape), pull, shove))
+    soft = .12 if ring else 1                                                                    # a skirt gives way to a long step instead of riding up
+    for q in ((1, 0, 0, 1, 1), (0, 1, 1, soft, .35), (1, -1, 0, .5 * soft, .1), (1, 1, 0, .5 * soft, .1), (0, 2, 1, .5 * soft, .3), (2, 0, 0, .5, .12)):      # down, across, diagonals, and against sharp bends
+        tie(*q)
     size = [np.linalg.norm(rest[j] - rest[i], axis=-1) for i, j, *_ in links]
     free = np.ones((rows + 1, cols, 1))
     free[0] = 0
-    solid = [q for q in BODY if q[0] in B]
+    solid = [q for q in (LEGS if ring else BODY) if q[0] in B]
 
     def pick(get, tail):
         return np.array([[get(a), get(b) if b else tail(a)] for a, b, _ in solid])
@@ -600,24 +676,42 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
         ((X[None] - q[:, None, None, 0]) * (q[:, 1] - q[:, 0])[:, None, None]).sum(-1) / np.maximum(((q[:, 1] - q[:, 0]) ** 2).sum(-1), 1e-9)[:, None, None], 0, 1)[..., None]
     q0 = pick(lambda n: B[n].head_local, lambda n: B[n].tail_local)
     big = np.array([r * H for *_, r in solid])[:, None, None]
-    fits = lambda X: np.minimum(big, np.linalg.norm(X[None] - near(X, q0), axis=-1) * .97)       # never push further out than the cape lies at rest
-    mids = lambda X: ((X[1:] + X[:-1]) / 2, (X[:, 1:] + X[:, :-1]) / 2)
+    fits = lambda X: np.minimum(big, np.linalg.norm(X[None] - near(X, q0), axis=-1) * .97)       # never push further out than the cloth lies at rest
+    mids = lambda X: ((X[1:] + X[:-1]) / 2, (X + np.roll(X, -1, 1)) / 2 if ring else (X[:, 1:] + X[:, :-1]) / 2)
     room, rm = fits(rest), [fits(m) for m in mids(rest)]
 
-    a, b = (int(round(v)) for v in act.frame_range)
-    loop, n = act.use_cyclic, b - a
+    loop, n = act.use_cyclic, len(pose) - 1
     pins, caps, backs = [], [], []
-    for k in range(n + 1):
-        sc.frame_set(a + k)
-        M = np.array(P["chest"].matrix @ B["chest"].matrix_local.inverted())
+    M0 = np.array(B[base].matrix_local.inverted())
+    out = rest[-1] - rest[-1].mean(0)                                                            # a skirt is pushed outwards, a cape backwards
+    out[:, 2] = 0
+    out /= np.linalg.norm(out, axis=-1, keepdims=True)
+    for p in pose:
+        M = p[base][0] @ M0
         pins.append(rest @ M[:3, :3].T + M[:3, 3])
-        caps.append(pick(lambda m: P[m].head, lambda m: P[m].tail))
-        v = M[:3, 1] * (1, 1, 0)
-        backs.append(v / max(np.linalg.norm(v), 1e-6) if np.linalg.norm(v) > .3 else np.array([0, 1.0, 0]))
+        caps.append(pick(lambda m: p[m][0][:3, 3], lambda m: p[m][1]))
+        if ring:
+            backs.append((out @ M[:3, :3].T)[None])
+        else:
+            v = M[:3, 1] * (1, 1, 0)
+            backs.append(v / max(np.linalg.norm(v), 1e-6) if np.linalg.norm(v) > .3 else np.array([0, 1.0, 0]))
+    if ring:
+        W, left = _legs(B, rest.reshape(-1, 3), H)
+        left = left.reshape(rows + 1, cols, 1)
+        R4 = np.concatenate([rest.reshape(-1, 3), np.ones((rest.size // 3, 1))], 1)
+        O4 = np.concatenate([np.tile(out, (rows + 1, 1)), np.zeros((rest.size // 3, 1))], 1)
+        share = np.stack([w.reshape(rows + 1, cols, 1) for w, _ in W])
+        goals, lean = [], []                                                                     # for each leg: where the skirt would be if it followed that leg alone, and which way it is pushed there
+        for p in pose:
+            at = {b: p[b][0] @ np.array(B[b].matrix_local.inverted()) for _, w in W for b in w}
+            goals.append(np.stack([sum(v[:, None] * (R4 @ at[b].T)[:, :3] for b, v in w.items()).reshape(rest.shape) for _, w in W]))
+            v = np.stack([sum(v[:, None] * (O4 @ at[b].T)[:, :3] for b, v in w.items()).reshape(rest.shape) for _, w in W])
+            v[..., 2] = np.maximum(v[..., 2], 0)                                                 # a raised thigh lifts the cloth
+            lean.append(v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-6))
     ground = act.get("floor")
     dt = 1 / sc.render.fps / sub
-    blow = np.array(wind, float) + (0, max(0.0, act.get("speed", 0)), 0)
-    waves = np.arange(cols)[None] * .9 + np.arange(rows + 1)[:, None] * .8
+    blow = wind + (0, max(0.0, act.get("speed", 0)), 0)
+    waves = np.arange(cols)[None] * (2 * math.pi / cols * 2 if ring else .9) + np.arange(rows + 1)[:, None] * .8
     beat = max(1, round(n / sc.render.fps * 1.6))                                               # gusts that fit into the loop
 
     def push(X, r, q, back):
@@ -627,7 +721,7 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
         hit = far < r
         if not hit.any():
             return np.zeros_like(X)
-        depth = d @ back
+        depth = (d * back).sum(-1)
         d = d + back * np.maximum(0, .5 * r - depth)[..., None]
         d *= (r / np.maximum(np.linalg.norm(d, axis=-1), 1e-9))[..., None]
         move = np.where(hit[..., None], near(X, q) + d - X[None], 0)
@@ -663,18 +757,18 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
         for i in range(sub):
             t = (i + 1) / sub
             pin, q, back = pins[k] + (pins[m] - pins[k]) * t, caps[k] + (caps[m] - caps[k]) * t, backs[m]
-            F = np.gradient(X, axis=1), np.gradient(X, axis=0)
-            nr = np.cross(*F)
+            nr = np.cross(_across(X, ring), np.gradient(X, axis=0))
             nr /= np.maximum(np.linalg.norm(nr, axis=-1, keepdims=True), 1e-9)
             speed = (X - old) / dt
             ph = 2 * math.pi * beat * (k + t) / max(n, 1) if loop else 2 * math.pi * 1.6 * (k + t) / sc.render.fps
             gust = 1 + .35 * np.sin(ph - waves)[..., None]
-            rel = blow * gust + np.array([.10, .16, 0]) * np.sin(ph - waves * 1.3)[..., None] - speed
+            rel = blow * gust + np.array([.10, .16, 0]) * np.sin(ph - waves * (1 if ring else 1.3))[..., None] - speed
             force = (rel * nr).sum(-1, keepdims=True)
             force = nr * 12 * np.tanh(force * (np.linalg.norm(rel, axis=-1, keepdims=True) * air + 1.3) / 12)
             now = X.copy()
             move = X - old
-            calm = np.pad(move, ((1, 1), (1, 1), (0, 0)), mode="edge")
+            calm = np.pad(move, ((1, 1), (0, 0), (0, 0)), mode="edge")
+            calm = np.pad(calm, ((0, 0), (1, 1), (0, 0)), mode="wrap" if ring else "edge")
             calm = (calm[:-2, 1:-1] + calm[2:, 1:-1] + calm[1:-1, :-2] + calm[1:-1, 2:]) / 4
             X = X + ((move * .75 + calm * .25) * .99 + (force + (0, 0, -9.81)) * dt * dt) * free
             X[0] = pin[0]
@@ -687,12 +781,25 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
                     X[i0] += d * free[i0]
                     X[i1] -= d * free[i1]
                 was = X.copy()
+                if ring:                                                                         # never inside the shape that the legs give a skirt
+                    G = goals[k] + (goals[m] - goals[k]) * t
+                    for e in (0, 1):
+                        X += lean[m][e] * np.maximum(0, ((G[e] - X) * lean[m][e]).sum(-1, keepdims=True)) * share[e] * free
+                    G = G[0] * left + G[1] * (1 - left)
+                    X[1:, :, 2] = np.minimum(X[1:, :, 2], pin[0, :, 2].mean() + .04 * H)         # a high kick does not turn it inside out
+                    edge = np.stack([-back[..., 1], back[..., 0], 0 * back[..., 0]], -1)
+                    X += edge * ((G - X) * edge).sum(-1, keepdims=True) * .1 * free              # and it does not slide off sideways
                 c = [push(v, r, q, back) for v, r in zip(mids(X), rm)]
                 X[1:] += c[0]
                 X[1:-1] += c[0][1:]
-                X[1:, 1:] += c[1][1:]
-                X[1:, :-1] += c[1][1:]
+                if ring:
+                    X[1:] += (c[1] + np.roll(c[1], 1, 1))[1:]
+                else:
+                    X[1:, 1:] += c[1][1:]
+                    X[1:, :-1] += c[1][1:]
                 X += push(X, room, q, back) * free
+                if under:
+                    X += _outside(X, under[k] + (under[m] - under[k]) * t, .010 * H) * free
                 X = lie(X)
                 now += X - was                                                                   # touching the body stops the cloth, it does not throw it
             old = now
@@ -707,18 +814,23 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
         gap, m = film[0] - film[-1], min(10, n)
         for i in range(m):
             film[-1 - i] = tight(film[-1 - i] + gap * (1 - i / m))
-    F0 = _frames(rest).swapaxes(-1, -2)
+    return names, film, rest, base
+
+
+def _keep(arm, act, names, film, rest, base, ring, keys, pose, a):
+    """Store a simulated net as keys."""
+    B, loop, rows, cols = arm.data.bones, act.use_cyclic, len(names), len(names[0])
+    F0 = _frames(rest, ring).swapaxes(-1, -2)
     L0 = np.array([[B[x].matrix_local.to_3x3() for x in r] for r in names])
-    C0 = np.array(B["chest"].matrix_local.to_3x3())
-    keys = sorted(set(range(0, n + 1, 2 if n > 8 else 1)) | {n})
+    C0 = np.array(B[base].matrix_local.to_3x3())
     Q = np.zeros((len(keys), rows, cols, 4))
     for i, k in enumerate(keys):
-        W = _frames(film[k]) @ F0 @ L0
-        sc.frame_set(a + k)
-        chest = np.array(P["chest"].matrix.to_3x3())
+        W = _frames(film[k], ring) @ F0 @ L0
+        top = pose[k][base][0][:3, :3]
+        top = top / np.linalg.norm(top, axis=0)
         for r in range(rows):
             for c in range(cols):
-                up, up0 = (W[r - 1, c], L0[r - 1, c]) if r else (chest, C0)
+                up, up0 = (W[r - 1, c], L0[r - 1, c]) if r else (top, C0)
                 q = Matrix((up @ up0.T @ L0[r, c]).T @ W[r, c]).to_quaternion()
                 Q[i, r, c] = q if i == 0 or np.dot(q, Q[i - 1, r, c]) >= 0 else -np.array(q)
     if loop:
@@ -726,7 +838,7 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
     for r in range(rows):
         for c in range(cols):
             for i in range(4):
-                fc = act.fcurve_ensure_for_datablock(arm, f'pose.bones["{names[r][c]}"].rotation_quaternion', index=i, group_name="Cape")
+                fc = act.fcurve_ensure_for_datablock(arm, f'pose.bones["{names[r][c]}"].rotation_quaternion', index=i, group_name="Cloth")
                 fc.keyframe_points.add(len(keys))
                 fc.keyframe_points.foreach_set("co", np.stack([np.array(keys, float) + a, Q[:, r, c, i]], -1).ravel())
                 for kp in fc.keyframe_points:
@@ -735,7 +847,6 @@ def drape(arm, act, wind=(0, 0, 0), air=.55, sub=8):
                 if loop:
                     fc.modifiers.new("CYCLES")
                 fc.update()
-    return act
 
 
 def _near(p, a, b):

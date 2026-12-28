@@ -28,6 +28,8 @@ HAND = ("hand.", "thumb", "index", "middle", "ring", "pinky")
 
 
 class Tailor:
+    mobile = False
+
     def __init__(self, base, arm, colors, extra=()):
         self.extra = list(extra)
         self.arm, self.base, self.c = arm, base, colors
@@ -352,7 +354,8 @@ class Tailor:
                 if have > r:
                     v.co.x, v.co.y = c.x + dx * r / have, c.y + dy * r / have
 
-    def skirt(self, name, z0, z1, gap, flare, m, trim=None, rows=8, n=48, folds=.012, open_front=0.0, bones=None, hem=.004):
+    def skirt(self, name, z0, z1, gap, flare, m, trim=None, rows=8, n=48, folds=.012, open_front=0.0, bones=None, hem=.004, live=False):
+        """live: real cloth (rig.drape). Worth its bones for long skirts and robes."""
         legs = {"hips", "thigh.L", "thigh.R", "shin.L", "shin.R"}
         T = self.tree(legs | {"spine"})
         C, R = [], []
@@ -383,6 +386,9 @@ class Tailor:
             m = max(0, min(.6, (knee + .04 * self.H - v.z) / (.2 * self.H)))      # long robes give way to the calves
             w = {"hips": 1 - k + .001, "thigh.L": k * l * (1 - m), "thigh.R": k * (1 - l) * (1 - m)}
             return w | ({"shin.L": k * l * m, "shin.R": k * (1 - l) * m} if m else {})
+        if live:
+            down = 3
+            bones = cloth(self.arm, P, (rows - 1) % down, (down, n // (8 if self.mobile else 12)), "skirt")
         self.last = P, bones or w
         self.add(self.grid(name, P, m, thick=.005, full=True), bones or w)
         if trim:
@@ -438,7 +444,7 @@ class Tailor:
                 q = c + d * r[i]
                 A[over + j, i] = (q.x, q.y, A[over - 1, i, 2] + (zend - A[over - 1, i, 2]) * s)
         P = [[Vector(q) for q in r] for r in A]
-        w = cloth(self.arm, P, over - 1)
+        w = cloth(self.arm, P, over - 1, (3, 4) if self.mobile else (2, 3))
         self.last = P, w
         self.add(self.grid("cape", P, m, closed=False, thick=.005, full=True), w)
         edge = [r[0] for r in P] + P[-1][1:-1] + [r[-1] for r in P[::-1]]
@@ -495,15 +501,21 @@ class Tailor:
         return ob
 
 
-def cloth(arm, P, top, every=(2, 3)):
+def cloth(arm, P, top, every=(2, 3), tag="cape"):
     """A net of bones cape<column>_<row> for a hanging sheet P[row][column]; rows above `top` stay on the chest.
+
+    tag="skirt": a closed ring around the legs that hangs from the hips.
 
     Returns the function that ties any point near the sheet to the net. rig.drape() moves it as real cloth.
     """
     down, side = every
+    ring, base = tag == "skirt", "hips" if tag == "skirt" else "chest"
     flat = np.array([[tuple(q) for q in r] for r in P])
     for _ in range(6):                                                # the net follows the sheet, not its small folds
-        flat[:, 1:-1] = (flat[:, :-2] + 2 * flat[:, 1:-1] + flat[:, 2:]) / 4
+        if ring:
+            flat = (np.roll(flat, 1, 1) + 2 * flat + np.roll(flat, -1, 1)) / 4
+        else:
+            flat[:, 1:-1] = (flat[:, :-2] + 2 * flat[:, 1:-1] + flat[:, 2:]) / 4
     net = [[Vector(q) for q in r[::side]] for r in flat[top::down]]
     rows, cols = len(net) - 1, len(net[0])
     bpy.context.view_layer.update()
@@ -513,9 +525,9 @@ def cloth(arm, P, top, every=(2, 3)):
     bpy.ops.object.mode_set(mode="EDIT")
     E = arm.data.edit_bones
     for c in range(cols):
-        up = E["chest"]
+        up = E[base]
         for r in range(rows):
-            b = E.new(f"cape{c}_{r + 1}")
+            b = E.new(f"{tag}{c}_{r + 1}")
             b.head, b.tail = net[r][c], net[r + 1][c]
             b.align_roll((0, -1, 0))
             b.parent, b.use_connect = up, r > 0
@@ -523,8 +535,10 @@ def cloth(arm, P, top, every=(2, 3)):
     bpy.ops.object.mode_set(mode="OBJECT")
     for c in range(cols):
         for r in range(rows):
-            arm.pose.bones[f"cape{c}_{r + 1}"].rotation_mode = "QUATERNION"
+            arm.pose.bones[f"{tag}{c}_{r + 1}"].rotation_mode = "QUATERNION"
     fine, at = 4, []
+    if ring:
+        P, cols = [[*r, r[0]] for r in P], cols + 1
     for j in range((len(P) - 1) * fine + 1):
         for i in range((len(P[0]) - 1) * fine + 1):
             y, x = min(j // fine, len(P) - 2), min(i // fine, len(P[0]) - 2)
@@ -546,16 +560,17 @@ def cloth(arm, P, top, every=(2, 3)):
         out = {}
         for b, q in ((r, 1 - k), (o, k)):
             for cc, z in ((c, 1 - u + c), (c + 1, u - c)):
-                n = "chest" if b < 0 else f"cape{cc}_{b + 1}"
+                n = base if b < 0 else f"{tag}{cc % (cols - 1) if ring else cc}_{b + 1}"
                 out[n] = out.get(n, 0) + q * z
         return out
     return w
 
 
-def dress(base, arm, style, colors, path, name, size=2048, extra=()):
+def dress(base, arm, style, colors, path, name, size=2048, extra=(), mobile=False):
     """Build the outfit. Returns (object, skin vertices it hides)."""
     c = dict(STYLES[style], **(colors or {}))
     t = Tailor(base, arm, c, extra)
+    t.mobile = mobile                                                 # fewer cloth bones
     H = t.H
     z = t.co[:, 2]
     hip, chest, neck = t.at("hips"), t.at("chest"), t.at("neck")
@@ -635,8 +650,8 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
             t.foot(s, "leather", None, 1)
             t.limb("boot", f"shin.{s}", .22, .97, .010, "leather", None, rows=7, flare=.010)
     else:
-        t.skirt("robe", waist, .035 * H, .008, .30, "cloth", "trim", rows=12, folds=.02)
-        t.hide("breeches", lambda v: .13 * H < v.z < hip.z - .05 * H)          # a long robe shows only the ankles
+        t.skirt("robe", waist, .035 * H, .008, .30, "cloth", "trim", rows=12, folds=.02, live=True)
+        t.hide("breeches", lambda v: hip.z - .25 * H < v.z < hip.z - .05 * H)
         t.skirt("sash", waist + .012 * H, waist - .012 * H, .008, 0, "leather", None, rows=3, n=36, folds=0, bones={"hips": .6, "spine": .4})
         P = t.torso("mantle", waist + .02 * H, top(neck.z - .03 * H, neck.z - .012 * H), .009, "cape", "trim", flange=.008)
         for s, sg in (("L", 1), ("R", -1)):

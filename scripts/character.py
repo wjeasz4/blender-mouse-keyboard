@@ -200,7 +200,7 @@ def make(name="Hero", height=1.7, head=.2, leg=None, build="normal", skin="#e3a9
     P.append((k.loft("torso", [(0, 0, hip - .01 * H, wa * .86, dep * .98), (0, -.002 * H, hip + T * .2, wa * .8 * belly, dep * .94 * belly), (0, -.004 * H, hip + T * .42, wa * .86 * (belly * .5 + .5), dep * 1.02 * belly),
                                (0, -.006 * H, hip + T * .66, wa * 1.0, dep * 1.14), (0, 0, hip + T * .86, wa * .95, dep * 1.0), (0, .003 * H, hip + T * .97, wa * .62, dep * .76), (0, .003 * H, neck + .012 * H, H * .038 * W, H * .038 * W)],
                      top, 16, 2.5), tr))
-    P.append((k.loft("pelvis", [(0, 0, hip - .075 * H, hx * 1.1, dep * .8), (0, 0, hip - .045 * H, hx + H * .042 * W, dep * .92), (0, 0, hip - .004 * H, wa * .82, dep * .9)], pant, 16, 2.5), ["hips"]))
+    P.append((k.loft("pelvis", [(0, 0, hip - .075 * H, hx * 1.1, dep * .8), (0, 0, hip - .045 * H, hx + H * .042 * W, dep * .92), (0, 0, hip - .004 * H, wa * .82, dep * .9)], pant if outfit != "robe" else top, 16, 2.5), ["hips"]))
     P.append((k.loft("collar", [(0, .002 * H, neck - .012 * H, H * .064 * W, H * .062 * W), (0, .002 * H, neck + .022 * H, H * .052 * W, H * .052 * W)], top2, 16, 2.1, hollow=.016 * H), ["chest"]))
     bz = hip + T * .08
     P.append((k.loft("belt", [(0, 0, bz - .017 * H, wa * .955 * (belly * .4 + .6), dep * 1.13 * belly), (0, 0, bz + .017 * H, wa * .935 * (belly * .5 + .5), dep * 1.11 * belly)], belt, 16, 2.5, hollow=.03 * H), ["hips", "spine"]))
@@ -212,6 +212,11 @@ def make(name="Hero", height=1.7, head=.2, leg=None, build="normal", skin="#e3a9
         n = 3 if outfit != "robe" else 6
         rows = [(0, 0, bz - low * H * i / n, wa * (.885 + (fl - .885) * i / n), dep * (1.03 + (fl * 1.12 - 1.03) * i / n)) for i in range(n, -1, -1)]
         legs = ["hips", "thigh.L", "thigh.R"]
+        if outfit == "robe":                                          # long enough to be real cloth: rig.drape()
+            import wardrobe
+            ring = [2 * math.pi * i / 16 for i in range(16)]
+            e = lambda x: math.copysign(abs(x) ** .8, x)
+            legs = wardrobe.cloth(arm, [[Vector((q[3] * e(math.sin(a)), q[4] * -e(math.cos(a)), q[2])) for a in ring] for q in rows[::-1]], 0, (2, 2), "skirt")
         P.append((k.loft("skirt", rows, top if outfit != "armor" else top2, 16, 2.5, hollow=.01 * H), legs))
         r0 = rows[0]
         P.append((k.loft("hem", [(0, 0, r0[2] - .004 * H, r0[3] * 1.015, r0[4] * 1.015), (0, 0, r0[2] + .018 * H, r0[3] * .995, r0[4] * .995)], top2 if outfit != "armor" else metal, 16, 2.5, hollow=.014 * H), legs))

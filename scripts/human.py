@@ -225,10 +225,10 @@ def _skin(name, mhmat, path, size, base, grown, region):
     for w, style, color in grown:
         dark = FUR[style][2]
         if style == "roots" and _rgb(color) @ np.array([.3, .59, .11], np.float32) > skin_tone * .8:
-            dark *= .15                                    # light hair does not darken the scalp, it would look like dust
+            dark, color = .5, [min(1, c * 1.35) for c in _rgb(color)]      # light hair does not darken the scalp, it would look like dust
         a = _paint(base, w, size)
         a = _blur(a * a * (3 - 2 * a), max(1, size // 700))[..., None] * dark * ((.65 + .35 * dots[..., None]) if style != "roots" else (.93 + .07 * dots[..., None]))
-        col[..., :3] = col[..., :3] * (1 - a) + (_rgb(color) * .85 + col[..., :3] * .1) * a
+        col[..., :3] = col[..., :3] * (1 - a) + ((_rgb(color) if isinstance(color, str) else np.array(color, np.float32)) * .85 + col[..., :3] * .1) * a
     lum = col[..., :3] @ np.array([.3, .59, .11], np.float32)
     r = max(2, size // 512)
     fine = lum - _blur(lum, r)
@@ -864,7 +864,7 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
     arm = rig.humanoid(name + "_Rig", height, joints=joints)
 
     if fantasy:
-        parts["outfit"], cover = wardrobe.dress(base, arm, fantasy, colors, path + "_Armor", tag + "_Armor", size, [parts["shoes"]])
+        parts["outfit"], cover = wardrobe.dress(base, arm, fantasy, colors, path + "_Armor", tag + "_Armor", size, [parts["shoes"]], mobile)
         left = _drop(base, verts=cover)
         grown = [(w[left], s_, c_) for w, s_, c_ in grown]
         region = {k: v[left] for k, v in region.items()}
@@ -893,10 +893,11 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         roots = next(w for w, s, _ in grown if s == "roots")
 
         def locks(amount, first=False):
-            return hairdo.grow("hair", base, roots, cut, thin, (0, 0, .75, 1), _rgb(color), [parts["outfit"]] if cut == "long" else (), seed or 1, amount, first, arm if cut in ("bob", "long") else None)
+            return hairdo.grow("hair", base, roots, cut, thin, (0, 0, .75, 1), _rgb(color), [parts["outfit"]] if cut == "long" else (), seed or 1, amount, first, arm if cut in ("bob", "long") else None, first and not mobile)
         full = .5 if mobile else 1.35
         parts["hair"] = locks(full, True)
         thinner = [locks(full * q) for q in (.45, .18)] if lods else []
+        hairdo.sink(base, roots)
     for i, (w, style, c) in enumerate(sorted(grown, key=lambda q: q[1] in ("stubble", "roots"))):
         r = (.75, 0, .25, .5) if i == 0 else (.5, 0, .25, .5)
         ob = _beard(f"fur{i}", base, w, style, c, thin, r, region, .5 if mobile else 1) if style == "full" else _fur(f"fur{i}", base, w, style, c, thin, r)

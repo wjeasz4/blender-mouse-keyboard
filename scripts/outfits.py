@@ -182,14 +182,16 @@ def villager(t, z):
 def maid(t, z):
     """Village woman: long skirt, laced bodice, apron."""
     H = z.H
-    P = t.skirt("skirt", z.waist, .06 * H, .008, .30, "skirt", None, rows=12, folds=.02)
+    P = t.skirt("skirt", z.waist, .06 * H, .008, .30, "skirt", None, rows=12, folds=.02, live=True)
     w = t.last[1]
     t.cord(P[-1], .004, "edge", w)
-    t.hide("breeches", lambda v: .13 * H < v.z < z.hip - .05 * H)
+    t.hide("breeches", lambda v: z.hip - .25 * H < v.z < z.hip - .05 * H)
     n, k = len(P[0]), 7
     rows = [[P[j][i % n] + Vector((P[j][i % n].x, P[j][i % n].y, 0)).normalized() * .010 for i in range(-k, k + 1)] for j in range(0, 10)]
     t.add(t.grid("apron", rows, "apron", closed=False, thick=.003, full=True), w)
     t.cord(rows[-1], .003, "apron", w, closed=False)
+    wide = [(r[0].z, max(abs(p.x) for p in r)) for r in rows]
+    t.hide("skirt", lambda v: v.y < 0 and wide[-1][0] + .03 < v.z < wide[0][0] - .02 and abs(v.x) < min(wide, key=lambda q: abs(q[0] - v.z))[1] - .03)      # nothing to poke through the apron
     B = t.torso("bodice", z.waist - .012 * H, z.top(z.neck - .105 * H, z.neck - .055 * H), .010, "vest", None, flange=.006, bones=("spine", "chest"), hides=True)
     t.cord(B[-1], .0035, "edge", ["chest"])
     mid = [r[0] for r in B]
@@ -212,10 +214,10 @@ def maid(t, z):
 @outfit("king", cloth="#5a1f4a", pants="#2c2430", metal="#c9a24a", trim="#d0a544", leather="#4a2e1c", cape="#8e1b22", fur="#efeae0", fit=.012)
 def king(t, z):
     H = z.H
-    t.skirt("robe", z.waist, z.knee - .10 * H, .008, .22, "cloth", "trim", rows=11, folds=.018)
+    t.skirt("robe", z.waist, z.knee - .10 * H, .008, .22, "cloth", "trim", rows=11, folds=.018, live=True)
     w = t.last[1]
     front = [r[0] + Vector((0, -.006, 0)) for r in t.last[0]]
-    t.hide("breeches", lambda v: z.knee - .06 * H < v.z < z.hip - .05 * H)
+    t.hide("breeches", lambda v: z.hip - .20 * H < v.z < z.hip - .05 * H)
     P = t.torso("doublet", z.waist - .01 * H, z.top(z.neck - .03 * H, z.neck - .012 * H), .010, "cloth", None, bones=("spine", "chest"), hides=True)
     for r, b in ((front, w), ([q[0] + Vector((0, -.004, 0)) for q in P], ["spine", "chest"])):
         t.cord(r, .006, "trim", b, closed=False)

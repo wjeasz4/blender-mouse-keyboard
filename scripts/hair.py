@@ -33,13 +33,14 @@ def strands(w, h, color, curl=0.0, root=.06, seed=2, thin=.0):
     t = 1 - (np.arange(h, dtype=np.float32) + .5) / h        # 0 at the root (top row), 1 at the tip
     for c in range(n):
         mid = (c + .5) * cw
-        for s in range((44 if w > 300 else 22) if thin else 110 if w > 700 else 80):
+        shade = (1, .93, 1.05, .97)[c]                       # neighbouring locks never have quite the same color
+        for s in range((44 if w > 300 else 22) if thin else 190 if w > 700 else 80):
             u = rng.uniform(-1, 1)
             end = (1 - .62 * rng.random() ** 1.7) * (1 - .18 * abs(u) ** 2)      # no two hairs end at the same height
             gather = 1 - .55 * t ** 1.8                      # locks narrow towards the tip
             path = mid + cw * .43 * (u * gather + .05 * np.sin(t * rng.uniform(3, 8) + rng.uniform(0, 6)) + curl * .16 * np.sin(t * 16 + u * 2) * t)
-            thick = (thin or rng.uniform(.006, .015)) * cw * np.clip((end - t) / .25, 0, 1) ** .6 * (.75 + .25 * np.clip(t / .1, 0, 1))
-            tone = rng.uniform(.62, 1.38) * (.82 + .18 * np.clip(t / .3, 0, 1))
+            thick = (thin or rng.uniform(.004, .010) * (1 if w > 700 else 1.5)) * cw * np.clip((end - t) / .25, 0, 1) ** .6 * (.75 + .25 * np.clip(t / .1, 0, 1))
+            tone = shade * rng.uniform(.62, 1.38) * (.82 + .18 * np.clip(t / .3, 0, 1))
             lo, hi = int(max(0, mid - cw / 2)), int(min(w, mid + cw / 2))
             d = np.abs(x[None, lo:hi] - path[:, None]) / np.maximum(thick[:, None], .05)
             a = np.clip((1.3 - d) * 1.8, 0, 1) * ((t < end) * np.clip((t - rng.uniform(-root, root)) / .012, 0, 1))[:, None]
@@ -75,10 +76,10 @@ def _field(style, p, n, C, R, rng):
     return d.normalized()
 
 
-def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0, paint=True, arm=None):
+def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0, paint=True, arm=None, fine=False):
     """Fewer, wider locks with amount < 1 (detail levels); paint=False when the sheet is already painted.
 
-    arm: gives long styles swinging bones (rig.swing, BlendsmithSway.cs).
+    fine: for close-ups: narrower locks, more bends, and loose thin ones on top. arm: gives long styles swinging bones (rig.swing, BlendsmithSway.cs).
     skin: the head mesh; w: scalp weight per vertex; block: other meshes the hair rests on."""
     S = STYLES[style]
     rng = np.random.default_rng(seed)
@@ -103,6 +104,7 @@ def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0,
         v = [Vector(co[j]) for j in faces[i].vertices]
         a, b = rng.random(2)
         pts.append(((v[0].lerp(v[1], a)).lerp(v[-1].lerp(v[2], a), b), faces[i].normal.copy()))
+    loose = [(p, n, True) for p, n in pts[-int(S["count"] * amount * .7):]] if fine else []
     P = np.array([p for p, _ in pts])
     far = np.full(len(P), 1e9)
     keep, i = [], 0
@@ -112,7 +114,7 @@ def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0,
         i = int(far.argmax())
     rim = [e for e in _rim(faces)]
     rim = np.array([co[i] for i in rim])
-    roots = sorted((pts[i] for i in keep), key=lambda q: q[0].z)     # upper locks lie on lower ones
+    roots = sorted([(*pts[i], False) for i in keep] + loose, key=lambda q: q[0].z)     # upper locks lie on lower ones
 
     seg = 5 if S["top"] < .13 else 10
     # Short first steps: a lock must bend over the skull right from its root, or the root sinks into the skin.
@@ -120,23 +122,39 @@ def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0,
     if amount < .5:
         at = [0, .12, .45, 1] if seg == 5 else [0, .06, .16, .32, .55, 1]
         seg = len(at) - 1
+    elif fine and seg == 10:
+        at = [0, .02, .05, .09, .13, .18, .24, .31, .39, .48, .6, .73, .87, 1]
+        seg = len(at) - 1
+    full = at
+    if S["top"] > .13:                                           # full rows on both sides of the parting, or the crown looks bald
+        top = [(p, n) for p, n in pts if (p.z - C.z) / R > .4]
+        ys = np.array([p.y for p, _ in top])
+        m = max(9, int(20 * min(1, amount)))
+        for sg in (-1, 1):
+            for y in np.linspace(ys.min() + .022, ys.max() - .004, m):
+                roots.append((*min(top, key=lambda q: abs(q[0].y - y) + 1.5 * abs(q[0].x - C.x - (.02 + sg * .05) * R)), None))
     X, Y, W, H = rect
     verts, quads, uvs, normals = [], [], [], []
     top_z = hi[2]
-    for r, (p, n) in enumerate(roots):
+    for r, (p, n, thin) in enumerate(roots):
+        at = full[::2] + full[-1:] * (len(full) % 2 == 0) if thin else full
+        seg = len(at) - 1
         k = max(0, min(1, (p.z - C.z) / (top_z - C.z)))
         edge = min(1, math.sqrt(((rim - np.array(p)) ** 2).sum(1).min()) / .022)
-        long = (S["side"] + (S["top"] - S["side"]) * k ** .8) * rng.uniform(.72 if seg == 10 else .8, 1.15) * (.62 + .38 * edge)
+        long = (S["side"] + (S["top"] - S["side"]) * k ** .8) * rng.uniform(.72 if S["top"] > .13 else .8, 1.15) * (.62 + .38 * edge)
         d = _field(style, p, n, C, R, rng)
-        jitter = Vector(rng.normal(0, S["wild"], 3))
+        jitter = Vector(rng.normal(0, S["wild"] * (1.5 if thin else 1), 3))
         d = (d + jitter)
         d = (d - n * d.dot(n)).normalized()
         lift = S["lift"] * (.35 + .65 * edge) * rng.uniform(.6, 1.3)
         q = p + n * .0006 - (d * rng.uniform(0, .010) if style in ("part", "bob", "long") else Vector())      # the parting is a line, not a stripe
+        if thin is None:                                         # a lock of the parting
+            q, long, edge = p - d * .006, S["top"] * rng.uniform(.8, 1.05), 1
         go = (d + n * lift * 1.6).normalized()
-        wide = S["width"] * min(2.4, amount ** -.6) * rng.uniform(.75, 1.2) * (.45 + .55 * edge)
-        u0 = X + W * (int(rng.integers(4)) + .04) / 4
-        layer = .0025 + .006 * k * rng.random() + (.004 if S["top"] > .12 else 0) * rng.random()
+        wide = S["width"] * min(2.4, amount ** -.6) * rng.uniform(.75, 1.2) * ((.30 + .70 * edge) * (.30 if thin else .85) if fine else .45 + .55 * edge)
+        u0 = X + W * (int(rng.integers(4)) + .04 + (rng.uniform(.2, .42) if thin else 0)) / 4
+        part = W * (.92 if not thin else .30) / 4
+        layer = .0025 + .006 * k * rng.random() + (.004 if S["top"] > .12 else 0) * rng.random() + (.0015 if thin else 0)
         s0 = len(verts)
         nr = n
         spin, tight = rng.uniform(0, 6.28), rng.uniform(.8, 1.3)
@@ -157,11 +175,15 @@ def grow(name, skin, w, style, sheet, rect, color, block=(), seed=1, amount=1.0,
             across = go.cross(nr)
             across = across.normalized() if across.length > 1e-4 else Vector((1, 0, 0))
             taper = wide * (.8 + .5 * math.sin(math.pi * min(t * .9 + .1, 1))) * (1 - .35 * t)
+            if fine:
+                taper *= min(1, .4 + 5 * t)
+            if thin:                                    # comes to a point at both ends
+                taper = wide * 1.2 * min(1, .25 + 3 * t) * max(.04, 1 - t) ** .6
             soft = (nr * 1.0 + (q - C).normalized() * .8).normalized()
             for e, sg in ((0, -1), (1, 1)):
                 verts.append(q + across * sg * taper / 2 - nr * abs(sg) * taper * .10)
                 normals.append((soft + across * sg * .35).normalized())
-                uvs.append((u0 + e * W * .92 / 4, Y + H * (.995 - .985 * t)))
+                uvs.append((u0 + e * part, Y + H * (.995 - .985 * t)))
             if i == seg:
                 break
             step, fall = long * (at[i + 1] - t), S["fall"]
@@ -242,6 +264,21 @@ def _hang(arm, ob, V, C, R, nape):
             g.add([int(i)], float(M[i, j]), "REPLACE")
 
 
+def sink(skin, w, deep=.0045):
+    """Pull the scalp in under the hair, so that it cannot show through after its mesh is reduced."""
+    me = skin.data
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    rim = np.array([co[i] for i in _rim([f for f in me.polygons if min(w[i] for i in f.vertices) > .5])])
+    by = [(i, -me.vertices[i].normal * deep * min(1, max(0, float(np.sqrt(((rim - co[i]) ** 2).sum(1).min())) - .006) / .015)) for i in np.nonzero(w > .5)[0]]
+    keys = me.shape_keys.key_blocks if me.shape_keys else []
+    for i, d in by:
+        me.vertices[i].co += d
+        for k in keys:
+            k.data[i].co += d
+
+
 def _rim(faces):
     """Vertices on the hairline."""
     count = {}
@@ -264,7 +301,7 @@ def _paint(sheet, rect, color, style):
     S, (X, Y, W, H) = STYLES[style], rect
     N = sheet.n
     x, y, ww, hh = round(X * N), round(Y * N), round(W * N), round(H * N)
-    img, high = strands(ww, hh, color, 1.0 if style == "curly" else 0, .05 if S["top"] > .13 else .09)
+    img, high = strands(ww, hh, color, 1.0 if style == "curly" else 0, .012 if S["top"] > .13 else .05)
     sheet.c[y:y + hh, x:x + ww] = img
     sheet.nm[y:y + hh, x:x + ww] = bumps(high)
     sheet.m[y:y + hh, x:x + ww, 3] = .46

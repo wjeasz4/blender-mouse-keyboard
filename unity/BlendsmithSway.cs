@@ -1,6 +1,7 @@
-// Optional. Add to a character with long hair or a cape: they react live to movement, turning and wind.
+// Optional. Add to a character with long hair, a cape or a long skirt: they react live to movement, turning and wind.
 // Hair (bones hair_*) swings lock by lock. A cape (bones cape<column>_<row>) is a small net of real cloth: it folds, billows,
-// and slides over arms, legs, back and ground. Put other names into "also" (for example "tail" on a horse).
+// and slides over arms, legs, back and ground. A long skirt or robe (bones skirt<column>_<row>) is the same cloth, closed to a ring
+// around the legs. Far away it gets cheaper, then the movement stored in the clips takes over. Put other names into "also" (for example "tail" on a horse).
 //   BlendsmithSway.globalWind = new Vector3(3, 0, 1);     // metres per second, for every character at once
 using System.Collections.Generic;
 using UnityEngine;
@@ -19,6 +20,7 @@ public class BlendsmithSway : MonoBehaviour
     [Range(0, 3)] public float weight = 1;
     [Tooltip("The cape stays above this height over the origin of the character. Riders: the origin is the saddle.")] public bool floor = true;
     [Range(0, .5f), Tooltip("Riders: 0.17 lets the cape lie over the round back of the horse. 0 = flat ground.")] public float roundFloor = 0;
+    [Tooltip("Beyond this distance from the camera the live cloth does half the work, beyond three times as far it rests and the clip moves it. 0 = always full.")] public float fullDistance = 12;
     [Tooltip("More bone names that should swing, for example tail.")] public string[] also = new string[0];
 
     class Bone
@@ -36,7 +38,8 @@ public class BlendsmithSway : MonoBehaviour
     readonly List<Chain> chains = new List<Chain>();
     readonly List<Solid> hairSolids = new List<Solid>();
     Renderer[] skins;
-    Net net;
+    Net net, skirt;
+    [System.NonSerialized] public bool cheap;      // set by the distance
     Transform chest;
     float size = 1.8f, step = 1 / 60f, time;
     Vector3 last;
@@ -46,7 +49,10 @@ public class BlendsmithSway : MonoBehaviour
     void OnEnable() { fresh = true; }
     void LateUpdate()
     {
-        foreach (var s in skins) if (s && s.isVisible) { Tick(Time.deltaTime); return; }
+        var cam = fullDistance > 0 ? Camera.main : null;
+        float far = cam ? (cam.transform.position - transform.position).magnitude * Mathf.Tan(cam.fieldOfView * .00873f) / .577f / fullDistance : 0;
+        cheap = far > 1;
+        if (far < 3) foreach (var s in skins) if (s && s.isVisible) { Tick(Time.deltaTime); return; }
         fresh = true;                 // nobody looks: costs nothing
     }
 
@@ -73,7 +79,9 @@ public class BlendsmithSway : MonoBehaviour
         {
             Add(hairSolids, "upper_arm" + s, "forearm" + s, .036f);
         }
-        net = chest ? Net.Find(all, chest, transform, size) : null;
+        all.TryGetValue("hips", out var hips);
+        skirt = hips ? Net.Find(all, "skirt", hips, transform, size, null) : null;
+        net = chest ? Net.Find(all, "cape", chest, transform, size, skirt) : null;
 
         var names = new List<string>(also) { "hair_" };
         bool Swings(Transform t) { if (t) foreach (string n in names) if (n.Length > 0 && t.name.StartsWith(n)) return true; return false; }
@@ -100,7 +108,7 @@ public class BlendsmithSway : MonoBehaviour
             }
             if (c.bones.Count > 0) chains.Add(c);
         }
-        if (chains.Count == 0 && net == null) enabled = false;
+        if (chains.Count == 0 && net == null && skirt == null) enabled = false;
     }
 
     // From the body to the point.
@@ -112,8 +120,10 @@ public class BlendsmithSway : MonoBehaviour
 
     public void Tick(float dt)
     {
-        if (chains.Count == 0 && net == null || dt <= 0) return;
-        net?.Tick(this, dt, fresh || (transform.position - last).sqrMagnitude > 9);
+        if (chains.Count == 0 && net == null && skirt == null || dt <= 0) return;
+        bool start = fresh || (transform.position - last).sqrMagnitude > 9;
+        skirt?.Tick(this, dt, start);
+        net?.Tick(this, dt, start);
         foreach (var c in chains) foreach (var b in c.bones) b.t.localRotation = b.rest;
         if (fresh || (transform.position - last).sqrMagnitude > 9)
         {
@@ -169,8 +179,17 @@ public class BlendsmithSway : MonoBehaviour
         struct Body { public Transform a, b; public float r, tip; public Vector3 p, d; public float inv; }
 
         int cols, rows;               // rows of bones; there is one more row of points
-        Transform chest;
-        Transform[] bones;
+        bool ring;                    // a skirt: closed around the legs
+        Net under;                    // the skirt below a cape
+        Transform chest;              // a skirt hangs from the hips
+        Transform[] bones, leg;
+        Vector3[] pin, outward, middle;
+        Vector3[][] goal, lean;       // for each leg: where the skirt would be if it followed that leg alone, and which way it is pushed there
+        float[][] share;
+        float[] left;
+        Vector3[][] inLeg, outLeg;
+        float[][] legWeight;
+        float reach;
         Quaternion[] keep;            // turn of every bone against its piece of cloth
         Vector3[] rest, x, old, move, show;
         float[] down, room;
@@ -179,19 +198,19 @@ public class BlendsmithSway : MonoBehaviour
         Vector3 back;
         float size, step, time;
 
-        public static Net Find(Dictionary<string, Transform> all, Transform chest, Transform root, float size)
+        public static Net Find(Dictionary<string, Transform> all, string tag, Transform chest, Transform root, float size, Net under)
         {
-            if (!all.ContainsKey("cape0_1")) return null;
-            var n = new Net { chest = chest, size = size };
-            while (all.ContainsKey($"cape{n.cols}_1")) n.cols++;
-            while (all.ContainsKey($"cape0_{n.rows + 1}")) n.rows++;
+            if (!all.ContainsKey(tag + "0_1")) return null;
+            var n = new Net { chest = chest, size = size, ring = tag == "skirt", under = under };
+            while (all.ContainsKey($"{tag}{n.cols}_1")) n.cols++;
+            while (all.ContainsKey($"{tag}0_{n.rows + 1}")) n.rows++;
             int C = n.cols, R = n.rows, N = C * (R + 1);
             if (C < 3 || R < 2) return null;
             n.bones = new Transform[C * R]; n.keep = new Quaternion[C * R];
             n.rest = new Vector3[N]; n.x = new Vector3[N]; n.old = new Vector3[N]; n.move = new Vector3[N]; n.show = new Vector3[N];
             for (int r = 0; r < R; r++) for (int c = 0; c < C; c++)
             {
-                if (!all.TryGetValue($"cape{c}_{r + 1}", out var b)) return null;
+                if (!all.TryGetValue($"{tag}{c}_{r + 1}", out var b)) return null;
                 n.bones[r * C + c] = b; n.x[r * C + c] = b.position;
                 if (r == R - 1) n.x[N - C + c] = b.TransformPoint(b.localPosition);      // the last piece is as long as the one before
             }
@@ -205,17 +224,22 @@ public class BlendsmithSway : MonoBehaviour
             var l = new List<Link>();
             void Tie(int r, int c, int r2, int c2, float pull, float shove)
             {
-                if (r2 > R || c2 >= C || c2 < 0) return;
+                if (r2 > R || !n.ring && (c2 >= C || c2 < 0)) return;
+                c2 = (c2 + C) % C;
                 int a = r * C + c, b = r2 * C + c2;
                 l.Add(new Link { a = a, b = b, size = (n.x[a] - n.x[b]).magnitude, pull = pull, shove = shove });
             }
+            float soft = n.ring ? .12f : 1;                              // a skirt gives way to a long step instead of riding up
             for (int r = 0; r <= R; r++) for (int c = 0; c < C; c++)
             {
                 Tie(r, c, r + 1, c, 1, 1);
-                Tie(r, c, r + 1, c + 1, .5f, .1f); Tie(r, c, r + 1, c - 1, .5f, .1f); Tie(r, c, r + 2, c, .5f, -.4f);
-                if (r > 0) { Tie(r, c, r, c + 1, 1, .35f); Tie(r, c, r, c + 2, .5f, -1); }
+                Tie(r, c, r + 1, c + 1, .5f * soft, .1f); Tie(r, c, r + 1, c - 1, .5f * soft, .1f); Tie(r, c, r + 2, c, .5f, -.4f);
+                if (r > 0) { Tie(r, c, r, c + 1, soft, .35f); Tie(r, c, r, c + 2, .5f * soft, -1); }
             }
             n.links = l.ToArray();
+            foreach (var q in l) n.reach = Mathf.Max(n.reach, q.size * .5f);
+            n.pin = new Vector3[C];
+            if (n.ring && !n.Legs(all, root)) return null;
 
             var s = new List<Body>();
             void Add(string a, string b, float r, float tip)
@@ -225,11 +249,15 @@ public class BlendsmithSway : MonoBehaviour
                 if (b != null && !all.TryGetValue(b, out q)) return;
                 s.Add(new Body { a = p, b = q, r = r * size, tip = tip * size });
             }
+            if (n.ring) foreach (string e in new[] { ".L", ".R" }) { Add("thigh" + e, "shin" + e, .062f, 0); Add("shin" + e, "foot" + e, .050f, 0); }
+            else
+            {
             Add("hips", "spine", .13f, 0); Add("spine", "chest", .13f, 0); Add("chest", "neck", .11f, 0);
             foreach (string e in new[] { ".L", ".R" })
             {
                 Add("thigh" + e, "shin" + e, .095f, 0); Add("shin" + e, "foot" + e, .078f, 0); Add("foot" + e, null, .050f, .08f);
                 Add("upper_arm" + e, "forearm" + e, .050f, 0); Add("forearm" + e, "hand" + e, .048f, 0); Add("hand" + e, null, .054f, .05f);
+            }
             }
             n.body = s.ToArray();
             n.Pose();
@@ -237,6 +265,87 @@ public class BlendsmithSway : MonoBehaviour
             for (int j = 0; j < n.body.Length; j++) for (int i = 0; i < N; i++)
                 n.room[j * N + i] = Mathf.Min(n.body[j].r, n.Away(j, n.x[i]).magnitude * .97f);
             return n;
+        }
+
+        // How much hips, thighs and shins shape a skirt: _legs() in rig.py.
+        bool Legs(Dictionary<string, Transform> all, Transform root)
+        {
+            leg = new Transform[5];
+            string[] names = { "hips", "thigh.L", "thigh.R", "shin.L", "shin.R" };
+            for (int i = 0; i < 5; i++) if (!all.TryGetValue(names[i], out leg[i])) return false;
+            int N = x.Length;
+            goal = new[] { new Vector3[N], new Vector3[N] }; lean = new[] { new Vector3[N], new Vector3[N] }; share = new[] { new float[N], new float[N] }; left = new float[N]; outward = new Vector3[N]; middle = new Vector3[rows + 1];
+            inLeg = new Vector3[5][]; outLeg = new Vector3[5][]; legWeight = new float[5][];
+            for (int b = 0; b < 5; b++) { inLeg[b] = new Vector3[N]; outLeg[b] = new Vector3[N]; legWeight[b] = new float[N]; }
+            Vector3 up = root.up, mid = (leg[1].position + leg[2].position) * .5f, side = leg[1].position - leg[2].position, centre = Vector3.zero;
+            float wide = Mathf.Max(1e-4f, side.magnitude * .5f), knee = Vector3.Dot(leg[3].position - mid, up);
+            side.Normalize();
+            for (int c = 0; c < cols; c++) centre += x[N - cols + c] / cols;
+            for (int i = 0; i < N; i++)
+            {
+                float z = Vector3.Dot(x[i] - mid, up), k = Mathf.SmoothStep(0, 1, (.03f * size - z) / (.12f * size)) * .97f;
+                float h = Vector3.Dot(x[i] - mid, side) / wide, m = Mathf.Clamp((knee + .04f * size - z) / (.12f * size), 0, .9f);
+                legWeight[0][i] = 1 - k; legWeight[1][i] = legWeight[2][i] = k * (1 - m); legWeight[3][i] = legWeight[4][i] = k * m;
+                left[i] = Mathf.Clamp01(.5f + h / 1.7f); share[0][i] = Mathf.Clamp01(1 + h / 1.3f); share[1][i] = Mathf.Clamp01(1 - h / 1.3f);
+                Vector3 o = Vector3.ProjectOnPlane(x[N - cols + i % cols] - centre, up).normalized;
+                outward[i] = chest.InverseTransformDirection(o);
+                for (int b = 0; b < 5; b++) { inLeg[b][i] = leg[b].InverseTransformPoint(x[i]); outLeg[b][i] = leg[b].InverseTransformDirection(o); }
+            }
+            return true;
+        }
+
+        void Shape()
+        {
+            for (int b = 0; b < 5; b++)
+            {
+                var at = leg[b].localToWorldMatrix; var turn = leg[b].rotation;
+                for (int i = cols; i < x.Length; i++)
+                {
+                    float w = legWeight[b][i];
+                    if (w <= 0 && b > 0) continue;
+                    Vector3 p = at.MultiplyPoint3x4(inLeg[b][i]) * w, o = turn * outLeg[b][i] * w;
+                    if (b == 0) { goal[0][i] = goal[1][i] = p; lean[0][i] = lean[1][i] = o; }
+                    else { goal[(b - 1) % 2][i] += p; lean[(b - 1) % 2][i] += o; }
+                }
+            }
+            for (int e = 0; e < 2; e++) for (int i = cols; i < x.Length; i++)          // a raised thigh lifts the cloth
+            {
+                Vector3 o = lean[e][i];
+                o.y = Mathf.Max(0, o.y); lean[e][i] = o.normalized;
+            }
+        }
+
+        // A cape lies on the skirt, not in it.
+        void Outside()
+        {
+            var u = under; int C = u.cols;
+            float thick = .010f * size;
+            for (int i = cols; i < x.Length; i++)
+            {
+                Vector3 p = x[i];
+                if (p.y > u.middle[0].y || p.y < u.middle[u.rows].y - .02f) continue;
+                int r = 0;
+                while (r < u.rows - 1 && u.middle[r + 1].y > p.y) r++;
+                float f = Mathf.Clamp01((u.middle[r].y - p.y) / Mathf.Max(1e-5f, u.middle[r].y - u.middle[r + 1].y));
+                Vector3 m = Vector3.Lerp(u.middle[r], u.middle[r + 1], f), d = p - m; d.y = 0;
+                float l = Mathf.Max(1e-5f, d.magnitude), far = 0; d /= l;
+                Vector3 a = Vector3.Lerp(u.x[r * C + C - 1], u.x[r * C + C + C - 1], f) - m;
+                float ca = d.x * a.z - d.z * a.x;
+                for (int c = 0; c < C; c++)
+                {
+                    Vector3 b = Vector3.Lerp(u.x[r * C + c], u.x[r * C + C + c], f) - m;
+                    float cb = d.x * b.z - d.z * b.x;
+                    if (ca * cb <= 0 && Mathf.Abs(ca - cb) > 1e-9f)
+                    {
+                        Vector3 h = Vector3.Lerp(a, b, ca / (ca - cb));
+                        far = Mathf.Max(far, h.x * d.x + h.z * d.z);
+                    }
+                    a = b; ca = cb;
+                }
+                if (far <= 0 || far + thick <= l) continue;
+                Vector3 q = d * (far + thick - l);
+                x[i] += q; old[i] += q;
+            }
         }
 
         void Pose()
@@ -257,7 +366,7 @@ public class BlendsmithSway : MonoBehaviour
 
         Quaternion Frame(Vector3[] v, int r, int c)
         {
-            int i = r * cols + c, a = c > 0 ? 1 : 0, b = c < cols - 1 ? 1 : 0;
+            int i = r * cols + c, a = c > 0 ? 1 : ring ? 1 - cols : 0, b = c < cols - 1 ? 1 : ring ? 1 - cols : 0;
             Vector3 y = v[i + cols] - v[i], t = v[i + b] - v[i - a] + v[i + cols + b] - v[i + cols - a], n = Vector3.Cross(t, y);
             return n.sqrMagnitude < 1e-12f ? Quaternion.identity : Quaternion.LookRotation(n, y);
         }
@@ -266,16 +375,24 @@ public class BlendsmithSway : MonoBehaviour
         {
             int N = x.Length;
             Pose();
+            for (int c = 0; c < cols; c++) pin[c] = chest.TransformPoint(rest[c]);
+            if (ring) Shape();
             if (fresh)
             {
                 for (int i = 0; i < N; i++) x[i] = old[i] = chest.TransformPoint(rest[i]);
                 step = 1 / 120f;
                 for (int i = 0; i < 80; i++) Step(s, 1 / 120f, Vector3.zero);
             }
-            int n = Mathf.Clamp(Mathf.RoundToInt(dt * 120), 1, 6);
+            int n = Mathf.Clamp(Mathf.RoundToInt(dt * (s.cheap ? 60 : 120)), 1, 6);
             float h = Mathf.Min(dt / n, 1 / 60f);
             for (int i = 0; i < n; i++) Step(s, h, s.wind + globalWind);
 
+            if (ring) for (int r = 0; r <= rows; r++)
+            {
+                Vector3 m = Vector3.zero;
+                for (int c = 0; c < cols; c++) m += x[r * cols + c];
+                middle[r] = m / cols;
+            }
             for (int c = 0; c < cols; c++) show[c] = x[c];               // the bones cannot stretch
             for (int i = cols; i < N; i++) show[i] = show[i - cols] + (x[i] - x[i - cols]).normalized * down[i - cols];
             for (int i = 0; i < bones.Length; i++) bones[i].rotation = Frame(show, i / cols, i % cols) * keep[i];
@@ -288,13 +405,13 @@ public class BlendsmithSway : MonoBehaviour
             step = h; time += h;
             Vector3 g = Vector3.down * 9.81f * s.weight, to = chest.TransformDirection(back);
             to.y = 0; to = to.sqrMagnitude > .09f ? to.normalized : -s.transform.forward;
-            for (int c = 0; c < C; c++) { old[c] = x[c]; x[c] = chest.TransformPoint(rest[c]); }
+            for (int c = 0; c < C; c++) { old[c] = x[c]; x[c] = pin[c]; }
             for (int i = 0; i < N; i++) move[i] = (x[i] - old[i]) * again;
             for (int i = C; i < N; i++)
             {
-                int c = i % C, l = c > 0 ? i - 1 : i, r = c < C - 1 ? i + 1 : i, u = i - C, d = i + C < N ? i + C : i;
+                int c = i % C, l = c > 0 ? i - 1 : ring ? i + C - 1 : i, r = c < C - 1 ? i + 1 : ring ? i - C + 1 : i, u = i - C, d = i + C < N ? i + C : i;
                 Vector3 n = Vector3.Cross(x[r] - x[l], x[d] - x[u]).normalized;
-                float gust = Mathf.PerlinNoise(time * 1.9f - i / C * .35f, c * .30f + 5) * 2 - 1;
+                float gust = Mathf.PerlinNoise(time * 1.9f - i / C * .35f, (ring ? Mathf.Abs(c - C / 2) : c) * .30f + 5) * 2 - 1;
                 Vector3 rel = wind * (1 + s.gusts * gust * 1.4f) - move[i] / h;
                 float f = Vector3.Dot(rel, n) * (rel.magnitude * s.capeAir + 1.3f);
                 f = 12 * (float)System.Math.Tanh(f / 12);
@@ -302,7 +419,10 @@ public class BlendsmithSway : MonoBehaviour
                 old[i] = x[i];
                 x[i] += Vector3.ClampMagnitude(v + (n * f + g) * (h * h), 9 * h + (move[i % C]).magnitude);
             }
-            for (int k = 0; k < 3; k++)
+            int rounds = s.cheap ? 2 : 3;
+            float top = .04f * size;
+            for (int c = 0; c < C; c++) top += pin[c].y / C;
+            for (int k = 0; k < rounds; k++)
             {
                 for (int i = 0; i < links.Length; i++)
                 {
@@ -314,16 +434,28 @@ public class BlendsmithSway : MonoBehaviour
                     else { d *= .5f; x[q.a] += d; x[q.b] -= d; }
                 }
                 if (k == 0) continue;
+                if (ring) for (int i = C; i < N; i++)                    // never inside the shape that the legs give a skirt
+                {
+                    Vector3 o = chest.TransformDirection(outward[i]), edge = new Vector3(-o.z, 0, o.x), p = Vector3.zero;
+                    for (int e = 0; e < 2; e++) p += lean[e][i] * (Mathf.Max(0, Vector3.Dot(goal[e][i] - x[i] - p, lean[e][i])) * share[e][i]);
+                    p += edge * (Vector3.Dot(Vector3.Lerp(goal[1][i], goal[0][i], left[i]) - x[i] - p, edge) * .1f);
+                    p.y = Mathf.Min(p.y, top - x[i].y);                  // a high kick does not turn it inside out
+                    x[i] += p; old[i] += p;
+                }
                 for (int j = 0; j < body.Length; j++)
                 {
                     for (int i = C; i < N; i++)
                     {
+                        float near = body[j].r + reach;
+                        if (Away(j, x[i]).sqrMagnitude > near * near) continue;
+                        if (ring) to = chest.TransformDirection(outward[i]);
                         Vector3 p = Push(j, x[i], room[j * N + i], to);
                         x[i] += p; old[i] += p;                          // touching the body stops the cloth, it does not throw it
                         Between(j, i, i - C, to);
-                        if (i % C > 0) Between(j, i, i - 1, to);
+                        if (i % C > 0) Between(j, i, i - 1, to); else if (ring) Between(j, i, i + C - 1, to);
                     }
                 }
+                if (under != null) Outside();
                 Ground(s);
             }
         }
