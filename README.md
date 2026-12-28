@@ -1,5 +1,7 @@
 # blender-mouse-keyboard
 
+![A floating island with a watchtower, trees and a running hero, all made by the skill](docs/cover.jpg)
+
 **A Claude skill that makes 3D models and animations in Blender for you, in the background, while you keep using your computer.**
 
 You describe what you want. Claude builds it in Blender without opening a window, looks at pictures of the result, fixes what is wrong, and gives you a `.blend` file and an `.fbx` ready for Unity.
@@ -8,7 +10,7 @@ You describe what you want. Claude builds it in Blender without opening a window
 
 ![Walk cycle made by the skill](docs/walk.jpg)
 
-*Both were made with the scripts in [`examples/`](examples).*
+*Everything on this page, including the cover scene, was made with the scripts in [`examples/`](examples). Only the title text was added afterwards.*
 
 ## What you can ask for
 
@@ -81,7 +83,7 @@ The files are written to the current folder.
 | `scripts/review.py` | Renders the review pictures |
 | `scripts/check.py` | Finds geometry defects |
 | `scripts/make.py` | Runs everything with one command |
-| `examples/` | Two complete examples |
+| `examples/` | A tower, an animated character and the cover scene |
 
 The name comes from the first version, which worked by clicking through Blender. That mode still exists for when you want to change a scene in an open window.
 
