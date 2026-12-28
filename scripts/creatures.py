@@ -572,7 +572,7 @@ def _tusks(b, arm):
     for sg in (-1, 1):
         near = [p for p in front if abs(p.x - sg * .020) < .006] or front
         p = max(near, key=lambda q: q.z)
-        P.append(k.limb("tusk", [(sg * .019, p.y + .010, z - .010, .0062), (sg * .022, p.y - .003, z + .004, .0058), (sg * .025, p.y - .005, z + .017, .0042), (sg * .0265, p.y - .001, z + .030, .0006)], k.mat("tusk", b.c["tusk"], .35), 9, 8))
+        P.append(k.limb("tusk", [(sg * .019, p.y + .012, z - .012, .0050), (sg * .021, p.y - .001, z - .004, .0050), (sg * .0235, p.y - .003, z + .006, .0036), (sg * .025, p.y - .000, z + .015, .0006)], k.mat("tusk", b.c["tusk"], .35), 9, 8))
     ob = k.join(b.name + "_Tusks", P)
     ob.vertex_groups.new(name="head").add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
     ob["layered"] = True

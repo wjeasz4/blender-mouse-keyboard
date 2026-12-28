@@ -68,6 +68,7 @@ public static class UnityCheck
         var lod = go.GetComponentInChildren<LODGroup>();
         if (lod) Say($"LOD {name}: " + string.Join(" / ", lod.GetLODs().Select(l => l.renderers.OfType<SkinnedMeshRenderer>().Sum(r => r.sharedMesh.triangles.Length / 3) + " tris at " + l.screenRelativeTransitionHeight.ToString("F2"))));
         Face(go, name);
+        Vehicle(go, name, b);
         var an = go.GetComponent<Animator>();
         if (clips.Length > 0)
         {
@@ -87,7 +88,61 @@ public static class UnityCheck
                 Shoot(bb, new Vector3(1, .12f, .35f));
             }
         }
+        AnimationMode.StopAnimationMode();
+        Rest(); Sway(go, name, b, AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")).ToArray());
         Object.DestroyImmediate(go);
+    }
+
+    // The live hair and cape: standing, running, side wind, just stopped.
+    static void Sway(GameObject go, string name, Bounds b, AnimationClip[] clips)
+    {
+        if (!go.GetComponentsInChildren<Transform>().Any(t => t.name == "cape1" || t.name.StartsWith("hair_"))) return;
+        var s = go.AddComponent<BlendsmithSway>();
+        s.Find();
+        var tips = go.GetComponentsInChildren<Transform>().Where(t => t.name == "cape3" || t.name.StartsWith("hair_") && t.childCount == 0).ToArray();
+        var run = clips.FirstOrDefault(c => c.name == "Run") ?? clips.FirstOrDefault(c => c.name == "Jog") ?? clips.FirstOrDefault(c => c.name == "Walk");
+        var idle = clips.FirstOrDefault(c => c.name == "Idle") ?? run;
+        Bounds bb = b; bb.Expand(b.size.y * .3f);
+        Vector3 at = Vector3.zero; float jump = 0, time = 0;
+        void Go(AnimationClip c, int frames, float speed, Vector3 wind)
+        {
+            s.wind = wind;
+            var was = tips.Select(t => go.transform.InverseTransformPoint(t.position + t.up * .1f)).ToArray();
+            for (int i = 0; i < frames; i++)
+            {
+                time += 1 / 60f; at += Vector3.forward * speed / 60;
+                if (c) Sample(go, c, time % (c.length * .999f));
+                go.transform.position = at;
+                s.Tick(1 / 60f);
+                for (int j = 0; j < tips.Length; j++)
+                {
+                    Vector3 p = go.transform.InverseTransformPoint(tips[j].position + tips[j].up * .1f);
+                    if (i > 5) jump = Mathf.Max(jump, (p - was[j]).magnitude * 60);
+                    was[j] = p;
+                }
+            }
+            var c2 = bb; c2.center += at; Shoot(c2, new Vector3(1, .12f, -.55f));
+        }
+        Go(idle, 90, 0, Vector3.zero); Go(run, 90, 4.2f, Vector3.zero); Go(idle, 90, 0, new Vector3(6, 0, 2)); Go(idle, 40, 0, Vector3.zero);
+        Say($"SWAY {name}: {tips.Length} chains, fastest tip {jump:F1} m/s" + (float.IsNaN(jump) || jump > 14 ? "  WARN jitter" : ""));
+        AnimationMode.StopAnimationMode(); go.transform.position = Vector3.zero;
+        Object.DestroyImmediate(s);
+    }
+
+    // Doors open, wheels steered.
+    static void Vehicle(GameObject go, string name, Bounds b)
+    {
+        if (!go.GetComponentsInChildren<Transform>().Any(t => t.name.StartsWith("Wheel_") || t.name == "Helm")) return;
+        var v = go.AddComponent<BlendsmithVehicle>();
+        foreach (string n in v.Names.ToArray()) v.Open(n, true);
+        v.steer = .8f; v.propeller = 600; v.stick = new Vector3(1, 1, 0);
+        var w = go.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name.StartsWith("Wheel_"));
+        for (int i = 0; i < 60; i++) { go.transform.position += Vector3.forward * .05f; v.Tick(1 / 60f); }
+        go.transform.position = Vector3.zero;
+        Bounds c = b; c.Expand(b.size.magnitude * .12f);
+        Shoot(c, new Vector3(.75f, .5f, 1)); Shoot(c, new Vector3(-.75f, .5f, -1)); Shoot(c, new Vector3(0, 1, .01f)); Shoot(c, new Vector3(1, .2f, .1f));
+        Say($"VEHICLE {name}: " + string.Join(", ", v.Names));
+        Object.DestroyImmediate(v);
     }
 
     // Close-ups of the face shapes, driven by the same component a game would use.
@@ -146,12 +201,12 @@ public static class UnityCheck
     // Extra bones are easily lost when a clip becomes humanoid, so measure that the cape still moves.
     static void Cape(GameObject go, AnimationClip clip, string name)
     {
-        var c = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "cape3");
+        var c = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "cape3") ?? go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name.StartsWith("hair_") && x.name.EndsWith("_2"));
         if (!c) return;
         Rest();
         var still = c.localRotation; float most = 0;
         for (int i = 0; i <= 20; i++) { Sample(go, clip, clip.length * i / 20f * .999f); most = Mathf.Max(most, Quaternion.Angle(still, c.localRotation)); }
-        Say((most < 1 ? "WARN " + name + ": " : "") + $"CAPE {clip.name} swings {most:F0} degrees");
+        Say((most < 1 ? "WARN " + name + ": " : "") + $"{(c.name == "cape3" ? "CAPE" : "HAIR")} {clip.name} swings {most:F0} degrees");
     }
 
     static void Sample(GameObject go, AnimationClip clip, float t)

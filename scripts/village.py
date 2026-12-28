@@ -264,20 +264,24 @@ def beam_ends(s, r):
 
 
 SLOPE = 1.05                                                              # rise per run
+LIFT = (T + .07) * SLOPE                                                  # the roof clears the outer edge of the wall
 
 
-def _roof(s, r, half, x0=-G / 2, x1=G / 2, over=.42):
+def _roof(s, r, half, x0=-G / 2, x1=G / 2, over=.42, lift=LIFT):
     rise = half * SLOPE
     P = []
     for side in (0, 180):
-        t = s.tiles(r, x0, x1, half + over, rise + over * SLOPE, z=-over * SLOPE)
+        a, b = (x0, x1) if side == 0 else (-x1, -x0)                          # the far side is turned around
+        t = s.tiles(r, a, b, half + over, rise + over * SLOPE, z=-over * SLOPE)
         under = k.box("u", (x1 - x0, math.hypot(half + over, rise + over * SLOPE), .06), m=s.m("timber2"))
-        under.data.transform(Matrix.Translation(((x0 + x1) / 2, (half + over) / 2, (rise - over * SLOPE) / 2 - .04)) @ Matrix.Rotation(math.atan(SLOPE), 4, "X"))
+        under.data.transform(Matrix.Translation(((a + b) / 2, (half + over) / 2, (rise - over * SLOPE) / 2 - .04)) @ Matrix.Rotation(math.atan(SLOPE), 4, "X"))
         for o in (t, under):
             o.data.transform(Matrix.Rotation(math.radians(side), 4, "Z") @ Matrix.Translation((0, -half - over, 0)))
             P.append(o)
     n = max(2, round((x1 - x0) / .4))
     P += [k.limb("ridge", [(x0 + (x1 - x0) * i / n - (.02 if i else 0), 0, rise + .06, .10), (x0 + (x1 - x0) * (i + 1) / n, 0, rise + .06, .115)], s.m("roof2" if i % 2 else "roof"), 8, 2, cap=.1) for i in range(n)]
+    for o in P:
+        o.data.transform(Matrix.Translation((0, 0, lift)))
     return P
 
 
@@ -289,18 +293,16 @@ def _roof_piece(half, end):
             for sg in (-1, 1):
                 L = math.hypot(half + .45, (half + .45) * SLOPE)
                 b = k.box("b", (.07, .20, L), m=s.m("timber"), bevel=.012)
-                b.data.transform(Matrix.Translation((-G / 2 - out - .01, sg * (half + .45), -.45 * SLOPE - .02)) @ Matrix.Rotation(sg * (math.pi / 2 - math.atan(SLOPE)), 4, "X"))
+                b.data.transform(Matrix.Translation((-G / 2 - out - .01, sg * (half + .45), -.45 * SLOPE - .02 + LIFT)) @ Matrix.Rotation(sg * (math.pi / 2 - math.atan(SLOPE)), 4, "X"))
                 P.append(b)
         return P
     return make
 
 
 def _gable(half):
-    def make(s, r):
+    def make(s, r, half=half):
+        y, half = -T, half + T + .02
         rise = half * SLOPE
-        y = -T
-        o = [(-half - T, -.0), (half + T, -.0), (half + T, .0 + .001), (0, rise + .02), (-half - T, .001)]
-        o = [(-half - T, 0), (half + T, 0), (half, .16), (0, rise - .02), (-half, .16)]
         core = k.prism("g", [(-half - .02, 0), (half + .02, 0), (0, rise)], T, (0, -T / 2, 0), m=s.m("mortar" if s.style == "stone" else "plank2" if s.style == "wood" else "plaster"))
         P = [core]
         if s.style == "stone":
@@ -551,7 +553,7 @@ def well(s, r):
         P.append(k.box("post", (.14, .14, 2.15), (x, 0, 0), m=s.m("timber"), bevel=.015))
     P += [k.cyl("axle", .06, 1.9, (-.95, 0, 1.62), (0, 90, 0), s.m("timber2"), 10), k.limb("coil", [(-.18, 0, 1.62, .09), (.18, 0, 1.62, .09)], s.m("straw"), 10, 3), k.tube("rope", [(0, -.09, 1.62), (0, -.09, 1.16)], .015, s.m("straw"), 6), k.lathe("bucket", [(0, 0), (.12, 0), (.155, .24), (.135, .24), (.11, .03)], (0, -.09, .90), m=s.m("plank"), sides=12), k.tube("bail", [(-.14, -.09, 1.12), (-.08, -.09, 1.20), (.08, -.09, 1.20), (.14, -.09, 1.12)], .010, s.m("iron"), 5)]
     P += [k.tube("crank", [(.92, 0, 1.62), (1.08, 0, 1.62), (1.08, 0, 1.36), (1.26, 0, 1.36)], .022, s.m("iron"), 6)]
-    t = _roof(s, r, .60, -1.12, 1.12, .18)
+    t = _roof(s, r, .60, -1.12, 1.12, .18, 0)
     for o in t:
         o.data.transform(Matrix.Translation((0, 0, 2.06)))
     return P + t
@@ -668,7 +670,7 @@ def house(s, nx, ny, floors=1, name="House", door_at=0, chimney_at=1, porch_at=T
     if porch_at:
         out.append(s.put("Porch", dx, -hy, 0))
     if chimney_at is not None:
-        out.append(s.put("Chimney", -hx + G * (chimney_at + .5), hy * .45, top + hy * .55 * SLOPE + .15))
+        out.append(s.put("Chimney", -hx + G * (chimney_at + .5), hy * .45, top + hy * .55 * SLOPE + .4))
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
     for o in out:

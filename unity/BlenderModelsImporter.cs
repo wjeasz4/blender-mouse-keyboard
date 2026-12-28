@@ -2,7 +2,7 @@
 // Sets up every FBX placed inside a folder called "BlenderModels"; everything else is left alone.
 //  - characters become Humanoid, other rigs Generic
 //  - clips get clean names, loops loop, and root motion is baked so planted feet stay planted
-//  - hair, beards and lashes (materials ending in _hair) become cut-out
+//  - hair, fur, beards and lashes (materials ending in _hair) become cut-out, _glass becomes see-through
 //  - palette textures stay crisp, normal maps are marked as normal maps
 #if UNITY_EDITOR
 using System.IO;
@@ -26,7 +26,15 @@ public class BlenderModelsImporter : AssetPostprocessor
             t.textureCompression = TextureImporterCompression.Uncompressed;
         }
         if (n.EndsWith("_normal")) t.textureType = TextureImporterType.NormalMap;
-        if (n.EndsWith("_mask")) t.sRGBTexture = false;
+        if (n.EndsWith("_mask"))
+        {
+            t.sRGBTexture = false;
+            if (File.Exists(assetPath.Substring(0, assetPath.LastIndexOf('_')) + "_palette.png"))   // small color fields, not a picture
+            {
+                t.filterMode = FilterMode.Point; t.mipmapEnabled = false;
+                t.textureCompression = TextureImporterCompression.Uncompressed;
+            }
+        }
         if (n.EndsWith("_hair_color"))
         {
             t.alphaIsTransparency = true;
@@ -53,22 +61,28 @@ public class BlenderModelsImporter : AssetPostprocessor
         m.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
     }
 
+    static bool Extra(string path)
+    {
+        string n = path.Substring(path.LastIndexOf('/') + 1);
+        return n.StartsWith("cape") || n.StartsWith("hair_") || n.StartsWith("bowstring") || n == "jaw";
+    }
+
     void OnPreprocessAnimation()
     {
         if (!Mine) return;
         var m = (ModelImporter)assetImporter;
         var info = Info();
         var clips = m.defaultClipAnimations;
-        // Humanoid clips drop every bone that is not part of a human body. Keep the cape moving.
+        // Humanoid clips drop every bone that is not part of a human body. Keep cape, hair, bowstring and jaw moving.
         AvatarMask all = null;
         var paths = m.transformPaths;
-        if (paths.Any(p => p.EndsWith("/cape1")))
+        if (info.Length > 0 && info[0] == "humanoid" && paths.Any(Extra))
         {
             all = new AvatarMask { transformCount = paths.Length };
             for (int i = 0; i < paths.Length; i++)
             {
                 all.SetTransformPath(i, paths[i]);
-                all.SetTransformActive(i, paths[i].Contains("/cape"));
+                all.SetTransformActive(i, Extra(paths[i]));
             }
         }
         foreach (var c in clips)
@@ -107,11 +121,29 @@ public class BlenderModelsImporter : AssetPostprocessor
         if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 0);
         foreach (string s in new[] { "_SrcBlend", "_ZWrite" }) if (m.HasProperty(s)) m.SetFloat(s, 1);
         if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", 0);
+        if (m.HasProperty("_AlphaToMask")) m.SetFloat("_AlphaToMask", 1);   // soft edges with MSAA
         m.SetFloat("_Cutoff", .4f);
         m.SetOverrideTag("RenderType", "TransparentCutout");
         m.DisableKeyword("_ALPHABLEND_ON"); m.DisableKeyword("_ALPHAPREMULTIPLY_ON"); m.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
         m.EnableKeyword("_ALPHATEST_ON");
         m.renderQueue = 2450;
+    }
+
+    static void SeeThrough(Material m)
+    {
+        var c = m.color; if (c.a > .9f) c.a = .35f; m.color = c;
+        if (m.HasProperty("_Mode")) m.SetFloat("_Mode", 3);            // Built-in: Transparent
+        if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1);      // URP
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+        if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", 1);
+        if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", 10);
+        if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0);
+        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", .95f);
+        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", .95f);
+        m.SetOverrideTag("RenderType", "Transparent");
+        m.DisableKeyword("_ALPHATEST_ON"); m.DisableKeyword("_ALPHABLEND_ON");
+        m.EnableKeyword("_ALPHAPREMULTIPLY_ON"); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = 3000;
     }
 
     // FBX cannot reference a metallic/smoothness map, so link the mask here.
@@ -123,6 +155,7 @@ public class BlenderModelsImporter : AssetPostprocessor
             if (!mat) continue;
             bool hair = mat.name.EndsWith("_hair");
             if (hair) CutOut(mat);
+            if (mat.name.EndsWith("_glass")) { SeeThrough(mat); continue; }
             if (!hair && !mat.name.EndsWith("_baked") || !mat.HasProperty("_MetallicGlossMap")) continue;
             var mask = Mask(mat.name.Substring(0, mat.name.LastIndexOf('_')));
             if (!mask) continue;

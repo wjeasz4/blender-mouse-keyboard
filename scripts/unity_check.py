@@ -71,13 +71,22 @@ if a.urp:
         f.write(URP)
 shutil.copy(os.path.join(HERE, "UnityCheck.cs"), os.path.join(proj, "Assets", "Editor"))
 shutil.copy(os.path.join(HERE, "..", "unity", "BlenderModelsImporter.cs"), os.path.join(proj, "Assets", "Editor"))
-shutil.copy(os.path.join(HERE, "..", "unity", "BlendsmithFace.cs"), os.path.join(proj, "Assets"))
+for f in glob.glob(os.path.join(HERE, "..", "unity", "Blendsmith*.cs")):
+    shutil.copy(f, os.path.join(proj, "Assets"))
 for f in a.fbx:
     shutil.copy(f, os.path.join(proj, "Assets", "BlenderModels"))
     # Same as the user copying the FBX together with its textures.
     for t in glob.glob(glob.escape(os.path.splitext(f)[0]) + "_*.*"):
         if re.search(r"_(palette|color|normal|mask|clips)\.(png|txt)$", t):
             shutil.copy(t, os.path.join(proj, "Assets", "BlenderModels"))
+    # Kits share one palette: take every picture whose name is written in the FBX.
+    with open(f, "rb") as g:
+        raw = g.read()
+    for t in glob.glob(os.path.join(glob.escape(os.path.dirname(os.path.abspath(f))), "*.png")):
+        if os.path.basename(t).encode() in raw:
+            for u in (t, re.sub(r"_(palette|color)\.png$", "_mask.png", t)):
+                if os.path.exists(u):
+                    shutil.copy(u, os.path.join(proj, "Assets", "BlenderModels"))
 out = os.path.dirname(os.path.abspath(a.fbx[0]))
 with open(os.path.join(proj, "out.txt"), "w", encoding="utf-8") as f:
     f.write(out)

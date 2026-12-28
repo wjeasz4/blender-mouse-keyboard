@@ -215,6 +215,19 @@ def horse(b, s, tris, size, tack=False, mane=True):
     _eyes(b, h, L, (.29, .118, .035), .048, "eye", 12)
     if tack:
         _tack(b, h, L, H, y)
+    if b.flat and mane:                                              # solid mane and tail instead of strands
+        from mathutils.bvhtree import BVHTree
+        m, trees = b.m("mane"), [BVHTree.FromPolygons([v.co for v in o.data.vertices], [tuple(f.vertices) for f in o.data.polygons]) for o in b.soft if o.name.split(".")[0] in ("neck", "back", "skull")]
+        lo_, d = Vector((0, y(.98), 1.10 * H)), Vector((0, .72, .69))
+        for i in range(10):
+            q = lo_.lerp(h(.02, 0, .13), i / 9)
+            hits = [c for c in (T.ray_cast(q + d * .4 * H, -d)[0] for T in trees) if c]
+            q = max(hits, key=lambda c: c.dot(d)) if hits else q
+            r = .034 * H * (.75 + .25 * math.sin(math.pi * i / 9))
+            b.add(k.limb("lock", [(-.008 * H, q.y - .03 * H, q.z + .004 * H, r * .7), (.012 * H, q.y, q.z + .004 * H, r), (.062 * H, q.y + .012 * H, q.z - .055 * H, r * .9), (.080 * H, q.y + .020 * H, q.z - .125 * H, r * .15)], m, 8, 8), ["neck"] if i > 1 else ["chest", "neck"])
+        b.add(k.limb("forelock", [(*h(-.06, 0, .15), .06 * L), (*h(.10, 0, .20), .07 * L), (*h(.34, 0, .165), .015 * L)], m, 8, 6), "head")
+        T = [b.at("tail1"), b.at("tail2"), b.at("tail3"), b.at("tail3", 1) + Vector((0, .01, -.05 * H))]
+        b.add(k.limb("tail", [(*T[0], .022 * H), (*T[0].lerp(T[1], .6), .034 * H), (*T[1].lerp(T[2], .4), .052 * H), (*T[2], .055 * H), (*T[2].lerp(T[3], .6), .040 * H), (*T[3], .006 * H)], m, 10, 14), ["tail1", "tail2", "tail3"])
     body = b.finish(b.path, .013 * s, tris or 7000, size, fine=130)
     if b.flat or not mane:
         return

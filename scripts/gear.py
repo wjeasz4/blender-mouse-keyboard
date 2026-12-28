@@ -474,7 +474,7 @@ def crown(m, s):
     P = [_band(s, z, z + .030, 1.02, m.gold, .004), _band(s, z - .003, z + .004, 1.017, m.gold, .007), _band(s, z + .027, z + .034, 1.017, m.gold, .007)]
     for i in range(8):
         a = 2 * math.pi * i / 8
-        p, big = (s.w * 1.028 * math.sin(a), -s.d * 1.028 * math.cos(a), z + .031), i % 2 == 0
+        p, big = ((s.w * 1.02 + .0010) * math.sin(a), -(s.d * 1.02 + .0010) * math.cos(a), z + .0315), i % 2 == 0
         P.append(k.prism("point", [(-.019, 0), (.019, 0), (.012, .016), (0, .048 if big else .034), (-.012, .016)], .004, p, (0, 0, -math.degrees(math.pi - a) + 180), m.gold, .001))
         P.append(k.ball("gem", (.015, .015, .017), (s.w * 1.07 * math.sin(a), -s.d * 1.07 * math.cos(a), z + .015), m=m.paint if big else m.cloth, sides=8))
         P.append(k.ball("pearl", (.011,) * 3, (p[0], p[1], p[2] + (.050 if big else .036)), m=m.bone, sides=8))
