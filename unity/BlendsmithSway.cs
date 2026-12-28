@@ -183,7 +183,7 @@ public class BlendsmithSway : MonoBehaviour
         Net under;                    // the skirt below a cape
         Transform chest;              // a skirt hangs from the hips
         Transform[] bones, leg;
-        Vector3[] pin, outward, middle;
+        Vector3[] pin, end, outward, middle;
         Vector3[][] goal, lean;       // for each leg: where the skirt would be if it followed that leg alone, and which way it is pushed there
         float[][] share;
         float[] left;
@@ -238,7 +238,8 @@ public class BlendsmithSway : MonoBehaviour
             }
             n.links = l.ToArray();
             foreach (var q in l) n.reach = Mathf.Max(n.reach, q.size * .5f);
-            n.pin = new Vector3[C];
+            n.pin = new Vector3[C]; n.end = new Vector3[C];
+            for (int c = 0; c < C; c++) n.end[c] = n.bones[(R - 1) * C + c].InverseTransformPoint(n.x[N - C + c]);
             if (n.ring && !n.Legs(all, root)) return null;
 
             var s = new List<Body>();
@@ -379,9 +380,10 @@ public class BlendsmithSway : MonoBehaviour
             if (ring) Shape();
             if (fresh)
             {
-                for (int i = 0; i < N; i++) x[i] = old[i] = chest.TransformPoint(rest[i]);
+                for (int i = 0; i < N; i++)                              // start from the cloth of the clip, so that nothing has to settle
+                    x[i] = old[i] = i < N - cols ? bones[i].position : bones[i - cols].TransformPoint(end[i - N + cols]);
                 step = 1 / 120f;
-                for (int i = 0; i < 80; i++) Step(s, 1 / 120f, Vector3.zero);
+                for (int i = 0; i < 6; i++) Step(s, 1 / 120f, Vector3.zero);
             }
             int n = Mathf.Clamp(Mathf.RoundToInt(dt * (s.cheap ? 60 : 120)), 1, 6);
             float h = Mathf.Min(dt / n, 1 / 60f);

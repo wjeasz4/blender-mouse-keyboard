@@ -49,7 +49,7 @@ The review sheet shows the whole body, where a face is 40 pixels high. Always re
 ## For phones
 
 - `mobile=True` is the version for phones: about 25,000 triangles up close, 9,000 and 4,000 farther away, 1024 px textures, still with all face shapes. Use it unless the user wants close-ups on a strong device.
-- Without it, `<name>_LOD0` has 45,000 to 85,000 triangles, `_LOD1` about 40 % and `_LOD2` about 13 % of that. Unity makes a LOD Group from the names. The face shapes exist only on LOD0.
+- Without it, `<name>_LOD0` has 35,000 to 85,000 triangles, `_LOD1` about 40 % and `_LOD2` about 13 % of that. Unity makes a LOD Group from the names. The face shapes exist only on LOD0.
 - Use LOD0 for one or two people close to the camera. For crowds, delete LOD0 and use the others.
 - `size=1024` makes textures four times lighter; good for anything not seen in close-up. A full beard is about 9,000 triangles of single locks (3,000 with `mobile=True`), a short one about 8,000.
 - Three materials, five draw calls at LOD0; fantasy clothes add one of each.

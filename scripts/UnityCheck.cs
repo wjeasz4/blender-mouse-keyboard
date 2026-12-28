@@ -126,8 +126,11 @@ public static class UnityCheck
         }
         Go(idle, 90, 0, Vector3.zero); Go(run, 90, 4.2f, Vector3.zero); Go(idle, 90, 0, new Vector3(6, 0, 2)); Go(idle, 40, 0, Vector3.zero);
         double full = watch.Elapsed.TotalMilliseconds / ticks;
+        if (run ?? idle) Sample(go, run ?? idle, .1f);
+        s.ResetSway(); watch.Reset(); watch.Start(); s.Tick(1 / 60f); watch.Stop();
+        double first = watch.Elapsed.TotalMilliseconds;
         watch.Reset(); ticks = 0; s.cheap = true; Go(run, 90, 4.2f, Vector3.zero, false);
-        Say($"SWAY {name}: {tips.Length} chains, fastest tip {jump:F1} m/s, {full:F2} ms per frame in the Editor, {watch.Elapsed.TotalMilliseconds / ticks:F2} far away" + (float.IsNaN(jump) || jump > 14 ? "  WARN jitter" : ""));
+        Say($"SWAY {name}: {tips.Length} chains, fastest tip {jump:F1} m/s, {full:F2} ms per frame in the Editor, {watch.Elapsed.TotalMilliseconds / ticks:F2} far away, {first:F1} when it comes into view" + (float.IsNaN(jump) || jump > 14 ? "  WARN jitter" : ""));
         AnimationMode.StopAnimationMode(); go.transform.position = Vector3.zero;
         Object.DestroyImmediate(s);
     }
