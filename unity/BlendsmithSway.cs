@@ -40,6 +40,7 @@ public class BlendsmithSway : MonoBehaviour
     Renderer[] skins;
     Net net, skirt;
     [System.NonSerialized] public bool cheap;      // set by the distance
+    [System.NonSerialized] public int crossings;   // for tests: places where a leg still cuts through the skirt
     Transform chest;
     float size = 1.8f, step = 1 / 60f, time;
     Vector3 last;
@@ -395,8 +396,16 @@ public class BlendsmithSway : MonoBehaviour
                 for (int c = 0; c < cols; c++) m += x[r * cols + c];
                 middle[r] = m / cols;
             }
-            for (int c = 0; c < cols; c++) show[c] = x[c];               // the bones cannot stretch
-            for (int i = cols; i < N; i++) show[i] = show[i - cols] + (x[i] - x[i - cols]).normalized * down[i - cols];
+            System.Array.Copy(x, show, N);
+            Tight();
+            if (ring && (s.crossings = Through(show, null, .04f)) > 0)   // shorter cloth: a leg may stick out again
+                for (int k = 1; k <= (s.cheap ? 4 : 60); k++)
+                {
+                    Tight();
+                    if (k % 12 == 0) Wider(.017f * (k / 12));
+                    if ((s.crossings = Through(show, null, k % 12 < 8 ? .04f : .015f)) == 0) break;
+                }
+            if (ring && s.crossings > 0) Tight();
             for (int i = 0; i < bones.Length; i++) bones[i].rotation = Frame(show, i / cols, i % cols) * keep[i];
         }
 
@@ -445,7 +454,7 @@ public class BlendsmithSway : MonoBehaviour
                     p.y = Mathf.Min(p.y, Mathf.Min(top, Mathf.Max(goal[0][i].y, goal[1][i].y) + .06f * size) - x[i].y);      // a high kick does not turn it inside out, and it never stays up
                     x[i] += p; old[i] += p;
                 }
-                if (ring) Through();
+                if (ring) Through(x, old, .02f);
                 for (int j = 0; j < body.Length; j++)
                 {
                     for (int i = C; i < N; i++)
@@ -473,38 +482,70 @@ public class BlendsmithSway : MonoBehaviour
         }
 
         // Where a leg has gone through the skirt, bring that piece of cloth back in front of the leg: _through() in rig.py.
-        void Through()
+        int Through(Vector3[] v, Vector3[] was, float most)
         {
+            int found = 0;
+            if (body.Length != 6) return 0;
             for (int j = 0; j < body.Length; j++)
             {
-                int e = j * 2 / body.Length;
-                Vector3 u = body[j].p, d = body[j].d;
+                int first = j - j % 3, part = j % 3;                     // thigh, shin, foot
+                Vector3 u = body[j].p, d = body[j].d, knee = body[first + 1].p, bend = knee - (body[first].p + knee + body[first + 1].d) * .5f;
+                bool bent = bend.magnitude > body[j].r * .5f;
                 for (int i = 0; i < rows * cols; i++)
                 {
                     int k = i % cols < cols - 1 ? i + 1 : i + 1 - cols;
-                    if (Hits(u, d, x[i], x[k], x[k + cols])) { Front(j, e, i); Front(j, e, k); Front(j, e, k + cols); }
-                    if (Hits(u, d, x[i], x[k + cols], x[i + cols])) { Front(j, e, i); Front(j, e, k + cols); Front(j, e, i + cols); }
+                    for (int half = 0; half < 2; half++)
+                    {
+                        int b = half == 0 ? k : k + cols, c = half == 0 ? k + cols : i + cols;
+                        float t = Hits(u, d, v[i], v[b], v[c]);
+                        if (t < 0) continue;
+                        found++;
+                        // A knee, the heel or the toes stick out: the cloth goes over them. Else it goes to the front of the leg.
+                        bool over = true; Vector3 tip = u + d, w = d;
+                        if (bent && (part == 0 && t > .5f || part == 1 && t < .4f)) { tip = knee; w = bend; }
+                        else if (part == 0 || part == 1 && t <= .5f) over = false;
+                        w.Normalize();
+                        Front(v, was, j, i, over, tip, w, most); Front(v, was, j, b, over, tip, w, most); Front(v, was, j, c, over, tip, w, most);
+                    }
                 }
             }
+            return found;
         }
 
-        static bool Hits(Vector3 u, Vector3 d, Vector3 p, Vector3 q, Vector3 r)
+        static float Hits(Vector3 u, Vector3 d, Vector3 p, Vector3 q, Vector3 r)
         {
             Vector3 e1 = q - p, e2 = r - p, h = Vector3.Cross(d, e2), o = u - p;
             float det = Vector3.Dot(e1, h);
-            if (Mathf.Abs(det) < 1e-12f) return false;
+            if (Mathf.Abs(det) < 1e-12f) return -1;
             float a = Vector3.Dot(o, h) / det;
-            if (a < 0 || a > 1) return false;
+            if (a < 0 || a > 1) return -1;
             Vector3 g = Vector3.Cross(o, e1);
             float b = Vector3.Dot(d, g) / det, t = Vector3.Dot(e2, g) / det;
-            return b >= 0 && a + b <= 1 && t > 0 && t < 1;
+            return b >= 0 && a + b <= 1 && t > 0 && t < 1 ? t : -1;
         }
 
-        void Front(int j, int e, int i)
+        void Front(Vector3[] v, Vector3[] was, int j, int i, bool over, Vector3 tip, Vector3 w, float most)
         {
             if (i < cols) return;
-            Vector3 p = lean[e][i] * Mathf.Clamp(body[j].r - Vector3.Dot(Away(j, x[i]), lean[e][i]), 0, .02f * size);
-            x[i] += p; old[i] += p;
+            if (!over) w = lean[j / 3][i];
+            Vector3 p = w * Mathf.Clamp(body[j].r - Vector3.Dot(over ? v[i] - tip : Away(j, v[i]), w), 0, (over ? 2 : 1) * most * size);
+            v[i] += p;
+            if (was != null) was[i] += p;
+        }
+
+        void Wider(float by)                                                     // stubborn poses: start from a wider skirt
+        {
+            for (int i = cols; i < show.Length; i++)
+            {
+                Vector3 d = x[i] - middle[i / cols]; d.y = 0;
+                show[i] = x[i] + d.normalized * (by * size * (i / cols));
+            }
+            Tight();
+        }
+
+        void Tight()                                                     // the bones cannot stretch
+        {
+            for (int i = cols; i < show.Length; i++) show[i] = show[i - cols] + (show[i] - show[i - cols]).normalized * down[i - cols];
         }
 
         // Whatever is in front of a limb goes to its back.

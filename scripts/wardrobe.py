@@ -605,7 +605,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=(), mobile=Fals
     if style == "knight":
         for s in "LR":
             t.limb("cuisse", f"thigh.{s}", .60, .88, .012, "metal", "trim")
-        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .015, .10, "cloth", "trim", rows=9, live=(2, 2))
+        t.skirt("tabard", waist, t.at("shin.L").z + .07 * H, .015, .10, "cloth", "trim", rows=10, live=True)
         hipb = {"hips": 1}
         for i in range(2):
             t.skirt("fauld", waist - .015 * H - i * .035 * H, waist - .065 * H - i * .035 * H, .016 - .004 * i, .05, "metal", "trim", rows=3, n=30, folds=0, bones=hipb)

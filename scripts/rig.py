@@ -625,9 +625,24 @@ def _through(X, q, r, lean, most):
         a = (o * h).sum(-1) / det
         g = np.cross(o, e1)
         b, t = (d * g).sum(-1) / det, (e2 * g).sum(-1) / det
+        part, leg = s % 3, s - s % 3                                                             # thigh, shin, foot
+        bend = q[leg + 1, 0] - (q[leg, 0] + q[leg + 1, 1]) / 2
         for n in np.nonzero((a >= 0) & (b >= 0) & (a + b <= 1) & (t > 0) & (t < 1))[0]:
+            tip = None                                                                           # a knee or the toes stick out: the cloth goes over them
+            if (part == 0 and t[n] > .5 or part == 1 and t[n] < .4) and np.linalg.norm(bend) > r[s] * .5:
+                tip, w = q[leg + 1, 0], bend / np.linalg.norm(bend)
+            elif part == 1 and t[n] > .5:
+                tip, w = q[s, 1], d / max(np.linalg.norm(d), 1e-9)
+            elif part == 2:
+                tip, w = q[s, 1], d / max(np.linalg.norm(d), 1e-9)
+            if tip is not None:
+                for y, x in ids[n].reshape(3, 2):
+                    m = w * np.clip(r[s] - (X[y, x] - tip) @ w, 0, most * 2)
+                    if m @ m > out[y, x] @ out[y, x]:
+                        out[y, x] = m
+                continue
             for y, x in ids[n].reshape(3, 2):
-                w = lean[s * 2 // len(q), y, x]
+                w = lean[leg // 3, y, x]
                 p = X[y, x] - u
                 p = p - d * np.clip(p @ d / max(d @ d, 1e-9), 0, 1)
                 m = w * np.clip(r[s] - p @ w, 0, most)
@@ -775,6 +790,29 @@ def _cloth(arm, act, tag, pose, wind, air, sub, under):
             d = X[r + 1] - X[r]
             X[r + 1] = X[r] + d * (long[r] / np.maximum(np.linalg.norm(d, axis=-1), 1e-9))[:, None]
         return X
+
+    def settle(X, k):
+        """The cloth of frame k as the bones can show it: they do not stretch, and still no leg may stick out."""
+        X = best = tight(X.copy())
+        if not ring:
+            return X
+        few = None
+        for puff in (0, .015, .03, .05, .08):                                                    # stubborn poses: start from a wider skirt
+            for most in (.04, .015):
+                Y = X
+                if puff:
+                    wide = X - X.mean(1, keepdims=True)
+                    wide[..., 2] = 0
+                    Y = tight(X + wide / np.maximum(np.linalg.norm(wide, axis=-1, keepdims=True), 1e-9) * puff * H * np.arange(rows + 1)[:, None, None])
+                for _ in range(12):
+                    more = _through(Y, caps[k], big[:, 0, 0], lean[k], most * H) * free
+                    n_bad = int(more.any(-1).sum())
+                    if few is None or n_bad < few:
+                        few, best = n_bad, Y
+                    if not n_bad:
+                        return Y
+                    Y = tight(Y + more)
+        return best
     X = pins[0].copy()
     old = X.copy()
     laps = max(1, math.ceil(50 / max(n, 1)))
@@ -784,7 +822,7 @@ def _cloth(arm, act, tag, pose, wind, air, sub, under):
     film = [None] * (n + 1)
     for step, (k, m) in enumerate(order):
         if step == warm:
-            film[0] = tight(X.copy())
+            film[0] = settle(X, k)
         for i in range(sub):
             t = (i + 1) / sub
             pin, q, back = pins[k] + (pins[m] - pins[k]) * t, caps[k] + (caps[m] - caps[k]) * t, backs[m]
@@ -840,13 +878,13 @@ def _cloth(arm, act, tag, pose, wind, air, sub, under):
             l = np.linalg.norm(jump, axis=-1, keepdims=True)
             old = X - jump * np.minimum(1, 9 * dt / np.maximum(l, 1e-9))                          # nothing leaves faster than 9 m/s
         if step >= warm:
-            film[step - warm + 1] = tight(X.copy())
+            film[step - warm + 1] = settle(X, m)
     if film[0] is None:
-        film[0] = tight(X.copy())
+        film[0] = settle(X, 0)
     if loop:                                                                                     # share the last bit of difference
         gap, m = film[0] - film[-1], min(10, n)
         for i in range(m):
-            film[-1 - i] = tight(film[-1 - i] + gap * (1 - i / m))
+            film[-1 - i] = settle(film[-1 - i] + gap * (1 - i / m), n - i)
     return names, film, rest, base
 
 

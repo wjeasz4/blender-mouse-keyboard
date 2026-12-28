@@ -131,6 +131,21 @@ public static class UnityCheck
         double first = watch.Elapsed.TotalMilliseconds;
         watch.Reset(); ticks = 0; s.cheap = true; Go(run, 90, 4.2f, Vector3.zero, false);
         Say($"SWAY {name}: {tips.Length} chains, fastest tip {jump:F1} m/s, {full:F2} ms per frame in the Editor, {watch.Elapsed.TotalMilliseconds / ticks:F2} far away, {first:F1} when it comes into view" + (float.IsNaN(jump) || jump > 14 ? "  WARN jitter" : ""));
+        // Every clip with live cloth: how often does a leg cut through the skirt?
+        string cut = ""; int bad = 0, all = 0; double worst = 0; var one = new System.Diagnostics.Stopwatch();
+        go.transform.position = Vector3.zero; s.wind = Vector3.zero; s.cheap = false;
+        foreach (var c in clips)
+        {
+            int n = 0; s.ResetSway();
+            for (int i = 0; i < Mathf.CeilToInt(c.length * 60); i++)
+            {
+                Sample(go, c, i / 60f); one.Restart(); s.Tick(1 / 60f); if (i > 0) worst = System.Math.Max(worst, one.Elapsed.TotalMilliseconds);
+                all++; if (s.crossings > 0) n++;
+            }
+            bad += n; if (n > 0) cut += $" {c.name} {n}";
+        }
+        Say($"SWAY {name}: a leg cuts through the skirt in {bad} of {all} frames{cut}, slowest frame {worst:F1} ms");
+
         // The whole component as in a game: near = live, far = cheap, very far = the clip moves the cloth.
         var eye = new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
         var late = typeof(BlendsmithSway).GetMethod("LateUpdate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
