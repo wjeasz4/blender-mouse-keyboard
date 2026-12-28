@@ -167,6 +167,51 @@ def cloth(name="cloth", color="#7d2f2b", weave=260.0):
     return q.done(c, .92, 0.0, h, .0012, .5)
 
 
+def camo(name, colors, scale=7.0):
+    """Printed cloth with soft patches: camouflage, or animal spots with other colors."""
+    q = _Nodes(name, colors[0])
+    c = q.tone(1.0)
+    for i, h in enumerate(colors[1:]):
+        r, g, b = (kit._linear(int(h[1 + 2 * j:3 + 2 * j], 16) / 255) for j in range(3))
+        a = q.noise(scale * (1 + .35 * i), 3, .5, .6, (1 + i * .3, 1.3, 1 - i * .12))
+        c = q.mix(q.remap(a, .53 + .02 * i, .55 + .02 * i), c, (r, g, b, 1))
+    w = [q.n("ShaderNodeTexWave", {"Vector": q.at, "Scale": 80.0, "Distortion": .4}, bands_direction=d).outputs["Fac"] for d in ("X", "Z")]
+    h = q.math("MULTIPLY", *w)
+    return q.done(c, .92, 0.0, h, .0012, .5)
+
+
+def fur(name="fur", color="#efeae0", spots="#17130f"):
+    """Short dense fur. spots gives the black tails of ermine; None leaves them out."""
+    q = _Nodes(name, color)
+    a = q.noise(120, 6, .75, 0, (1, 1, .18))
+    c = q.mix(q.remap(a, .35, .65), q.tone(.72), q.tone(1.12))
+    if spots:
+        v = q.n("ShaderNodeTexVoronoi", {"Vector": q.n("ShaderNodeMapping", {"Vector": q.at, "Scale": (1, 1, .55)}).outputs[0], "Scale": 17.0, "Randomness": .55}).outputs["Distance"]
+        r, g, b = (kit._linear(int(spots[1 + 2 * j:3 + 2 * j], 16) / 255) for j in range(3))
+        c = q.mix(q.remap(q.math("ADD", v, q.math("MULTIPLY", a, .12)), .22, .18), c, (r, g, b, 1))
+    return q.done(c, .95, 0.0, a, .006, .4)
+
+
+def skin(name="skin", fine=90.0, scales=0.0, rough=.85, contrast=.35, streak=(1, 1, .2)):
+    """Animal skin that takes its color from the painted "tone" attribute (beasts.tone). scales > 0: reptile, size per meter."""
+    q = _Nodes(name, "#ffffff")
+    t = q.n("ShaderNodeVertexColor", layer_name="tone").outputs["Color"]
+    a = q.noise(fine, 6, .7, .3, streak)
+    if scales:
+        at = q.n("ShaderNodeMapping", {"Vector": q.at, "Scale": (1, 1, .7)}).outputs[0]
+        v = q.n("ShaderNodeTexVoronoi", {"Vector": at, "Scale": scales, "Randomness": .75}, feature="DISTANCE_TO_EDGE").outputs["Distance"]
+        c = q.n("ShaderNodeTexVoronoi", {"Vector": at, "Scale": scales, "Randomness": .75}).outputs["Color"]
+        h = q.remap(v, .0, .16)
+        k = q.math("MULTIPLY", q.remap(h, 0, 1, .45, 1.08), q.remap(c, 0, 1, .82, 1.15))
+        bump, dist = h, .010
+    else:
+        k = q.remap(a, .3, .7, 1 - contrast, 1 + contrast)
+        bump, dist = a, .004
+    col = q.n("ShaderNodeVectorMath", {0: t}, operation="SCALE")
+    q.t.links.new(k, col.inputs["Scale"])
+    return q.done(col.outputs[0], rough, 0.0, bump, dist, .45)
+
+
 def _prepare(parts, seed):
     rnd = random.Random(seed)
     bpy.context.view_layer.update()

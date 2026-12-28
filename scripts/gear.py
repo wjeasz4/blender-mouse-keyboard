@@ -22,7 +22,8 @@ from mathutils import Matrix, Quaternion, Vector
 import kit as k
 
 COLORS = {"steel": "#b9bec6", "dark": "#53575f", "gold": "#c79a3e", "wood": "#6b4527", "leather": "#4a2c1b", "paint": "#8f2320", "paint2": "#e2d9c4",
-          "string": "#d8ccb0", "cloth": "#3d3470", "bone": "#d9ceb4", "glow": "#69d6f0", "fire": "#ff9a2e", "feather": "#e9e4d8"}
+          "string": "#d8ccb0", "cloth": "#3d3470", "bone": "#d9ceb4", "glow": "#69d6f0", "fire": "#ff9a2e", "feather": "#e9e4d8",
+          "cover": "#4f563a", "strap": "#3b3a2e", "white": "#e6e7e5", "straw": "#c9a95c"}
 PIECES = {}
 
 
@@ -470,10 +471,10 @@ def horned(m, s):
 @piece("crown", "head")
 def crown(m, s):
     n, z = 40, s.t * .34
-    P = [_band(s, z, z + .030, 1.02, m.gold, .004), _band(s, z - .003, z + .004, 1.02, m.gold, .007), _band(s, z + .027, z + .034, 1.02, m.gold, .007)]
+    P = [_band(s, z, z + .030, 1.02, m.gold, .004), _band(s, z - .003, z + .004, 1.017, m.gold, .007), _band(s, z + .027, z + .034, 1.017, m.gold, .007)]
     for i in range(8):
         a = 2 * math.pi * i / 8
-        p, big = (s.w * 1.035 * math.sin(a), -s.d * 1.035 * math.cos(a), z + .031), i % 2 == 0
+        p, big = (s.w * 1.028 * math.sin(a), -s.d * 1.028 * math.cos(a), z + .031), i % 2 == 0
         P.append(k.prism("point", [(-.019, 0), (.019, 0), (.012, .016), (0, .048 if big else .034), (-.012, .016)], .004, p, (0, 0, -math.degrees(math.pi - a) + 180), m.gold, .001))
         P.append(k.ball("gem", (.015, .015, .017), (s.w * 1.07 * math.sin(a), -s.d * 1.07 * math.cos(a), z + .015), m=m.paint if big else m.cloth, sides=8))
         P.append(k.ball("pearl", (.011,) * 3, (p[0], p[1], p[2] + (.050 if big else .036)), m=m.bone, sides=8))
@@ -497,6 +498,64 @@ def wizardhat(m, s):
         v.co.x *= 1 - (1 - s.w / r) * max(0, 1 - (v.co.z - z) / .1)
     return [k._finish(bm, "brim", (0, 0, 0), (0, 0, 0), m.cloth, smooth=70), cone, _band(s, z + .010, z + .036, 1.045, m.leather, .006),
             k.box("buckle", (.036, .010, .034), (0, -s.d * 1.05 - .006, z + .006), m=m.gold, bevel=.003, segs=2)]
+
+
+@piece("combathelm", "head")
+def combathelm(m, s):
+    """Modern soldier's helmet with cover, rail and strap."""
+    rows = [(-.22, 1.10), (.05, 1.11), (.3, 1.09), (.55, 1.03), (.76, .92), (.92, .72), (1.03, .45), (1.08, .15)]
+    ob = _shell("helm", s, rows, m.cover, .008)
+    for v in ob.data.vertices:                              # higher over the face, lower at the ears
+        if v.co.z < s.t * .32:
+            f = max(0, -v.co.y / s.d) ** 2
+            v.co.z += (s.t * .34 - v.co.z) * min(1, f * 1.15) * .95 if f > .1 else 0
+    P = [ob, k.box("mount", (.034, .016, .036), (0, -s.d * 1.085, s.t * .50), (-14, 0, 0), m.dark, .004, 2)]
+    for sg in (-1, 1):
+        P.append(k.box("rail", (.010, .085, .018), (sg * s.w * 1.13, .01, s.t * .20), m=m.dark, bevel=.003, segs=2))
+        P.append(k.tube("strap", [(sg * s.w * 1.06, -.012, s.t * .02), (sg * s.w * 1.04, -.02, -s.c * .5), (sg * s.w * .62, -s.d * .55, -s.c * .98), (0, -s.d * .78, -s.c * 1.10)], .0045, m.strap, 6))
+    return P
+
+
+@piece("spacehelm", "head")
+def spacehelm(m, s):
+    """Round helmet with a golden visor. It hides the whole head."""
+    r = max(s.w, s.d) * 1.42
+    c = (0, .006, (s.t - s.c) * .30)
+    P = [k.ball("dome", (2 * r, 2 * r, 2 * r * 1.02), c, m=m.white, sides=28)]
+    bm, n, nv = bmesh.new(), 22, 12
+    L = []
+    for j in range(nv + 1):
+        e = math.radians(-34 + 66 * j / nv)
+        w = 62 * (1 - .32 * abs(2 * j / nv - 1) ** 3)
+        L.append([bm.verts.new((r * 1.028 * math.cos(e) * math.sin(math.radians(w * (2 * i / n - 1))), c[1] - r * 1.028 * math.cos(e) * math.cos(math.radians(w * (2 * i / n - 1))), c[2] + r * 1.05 * math.sin(e))) for i in range(n + 1)])
+    for a, b in zip(L, L[1:]):
+        for i in range(n):
+            bm.faces.new((a[i], a[i + 1], b[i + 1], b[i]))
+    edge = [v.co.copy() for v in L[0]] + [R[-1].co.copy() for R in L[1:]] + [v.co.copy() for v in L[-1][-2::-1]] + [R[0].co.copy() for R in L[-2:0:-1]]
+    vis = k._finish(bm, "visor", (0, 0, 0), (0, 0, 0), m.gold, smooth=70)
+    vis.modifiers.new("s", "SOLIDIFY").thickness = .008
+    P += [k.apply_modifiers(vis), k.tube("frame", edge + edge[:2], .0085, m.dark, 8)]
+    for sg in (-1, 1):
+        P.append(k.lathe("ear", [(.040, 0), (.040, .012), (.030, .022), (0, .024)], (sg * r * .955, .01, c[2]), (0, sg * 90, 0), m.dark, 16, smooth=40))
+        P.append(k.box("lamp", (.034, .05, .034), (sg * r * .78, -r * .45, c[2] + r * .60), (0, 0, 0), m.dark, .006, 2))
+        P.append(k.cyl("light", .012, .006, (sg * r * .78, -r * .45 - .024, c[2] + r * .60 + .017), (90, 0, 0), m.glow, 12))
+    return P
+
+
+@piece("strawhat", "head")
+def strawhat(m, s):
+    rows, n = [(2.15, -.012), (1.7, .0), (1.12, .006), (1.05, .05), (.98, .085), (.80, .108), (.4, .116), (.05, .118)], 32
+    z, bm = s.t * .42, bmesh.new()
+    wide = 1 + min(1.15, .115 / s.w)
+    rows = [(1 + (q - 1) * (wide - 1) / 1.15 if q > 1.2 else q, h) for q, h in rows]
+    L = [[bm.verts.new((s.w * q * math.sin(a), -s.d * (q if q < 1.2 else q * .92) * math.cos(a), z + h + (.010 * math.cos(2 * a) + .004 * math.sin(5 * a)) * max(0, q - 1.1))) for a in (2 * math.pi * i / n for i in range(n))] for q, h in rows]
+    for a, b in zip(L, L[1:]):
+        for i in range(n):
+            bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+    bm.faces.new(L[-1])
+    ob = k._finish(bm, "straw", (0, 0, 0), (0, 0, 0), m.straw, smooth=60)
+    ob.modifiers.new("s", "SOLIDIFY").thickness = .005
+    return [k.apply_modifiers(ob), _band(s, z + .010, z + .030, 1.075, m.cloth, .003)]
 
 
 # ---------- wearing it ----------

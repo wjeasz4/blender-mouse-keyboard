@@ -49,6 +49,55 @@ def mat(name, hex_color, rough=0.8, metal=0.0, emit=0.0):
     return m
 
 
+def glass(name="glass", hex_color="#9fc3cc", alpha=.32):
+    """See-through material. Name ends in _glass, so the Unity importer makes it transparent."""
+    m = mat(name if name.endswith("_glass") else name + "_glass", hex_color, .05)
+    next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Alpha"].default_value = alpha
+    m.surface_render_method = "BLENDED"
+    m["clear"] = 1
+    return m
+
+
+def cut(ob, tools, op="DIFFERENCE", keep=False):
+    """Boolean: DIFFERENCE cuts tools out of ob, INTERSECT keeps the common part, UNION welds. Closed shapes only."""
+    for t in tools if isinstance(tools, (list, tuple)) else [tools]:
+        for x in t.data.materials:                      # cut faces keep the material of the tool
+            if x and x.name not in ob.data.materials:
+                ob.data.materials.append(x)
+        before = ob.data
+        for solver in ("MANIFOLD", "EXACT"):            # the first is sturdier, the second also takes open shapes
+            q = ob.modifiers.new("b", "BOOLEAN")
+            try:
+                q.operation, q.object, q.solver = op, t, solver
+            except TypeError:                           # older Blender
+                ob.modifiers.clear()
+                continue
+            ob = apply_modifiers(ob)
+            if len(ob.data.polygons):
+                break
+            ob.data = before
+        else:
+            print(f"WARN cut: {ob.name} {op} {t.name} left nothing, do they touch?")
+        if not keep:
+            bpy.data.objects.remove(t)
+    return ob
+
+
+def part(name, obs, pivot=(0, 0, 0), parent=None):
+    """Join obs into a part that moves on its own: a wheel, a door, a lid. pivot: the hub or hinge."""
+    ob = join(name, obs if isinstance(obs, (list, tuple)) else [obs])
+    p = Vector(pivot)
+    ob.data.transform(Matrix.Translation(-p))
+    if parent:
+        ob.parent = parent
+        ob.location = p - Vector(parent.get("pivot", (0, 0, 0)))
+    else:
+        ob.location = p
+    ob["pivot"] = tuple(p)
+    bpy.context.view_layer.update()
+    return ob
+
+
 # ---------- parts ----------
 
 def _finish(bm, name, loc, rot, material, bevel=0.0, segs=1, smooth=None):
@@ -93,8 +142,8 @@ def box(name, size, loc=(0, 0, 0), rot=(0, 0, 0), m=None, bevel=0.0, segs=1, tap
     return _finish(bm, name, loc, rot, m, bevel, segs)
 
 
-def lathe(name, profile, loc=(0, 0, 0), rot=(0, 0, 0), m=None, sides=12, bevel=0.0, segs=1, smooth=None):
-    """Spin (radius, z) points around Z: towers, bottles, columns, wheels."""
+def lathe(name, profile, loc=(0, 0, 0), rot=(0, 0, 0), m=None, sides=12, bevel=0.0, segs=1, smooth=None, hole=False):
+    """Spin (radius, z) points around Z: towers, bottles, columns. hole=True closes the outline on itself: rings, tyres, rims."""
     bm = bmesh.new()
     rings = []
     for r, z in profile:
@@ -104,14 +153,14 @@ def lathe(name, profile, loc=(0, 0, 0), rot=(0, 0, 0), m=None, sides=12, bevel=0
             rings.append([bm.verts.new((r * math.cos(2 * math.pi * i / sides),
                                         r * math.sin(2 * math.pi * i / sides), z))
                           for i in range(sides)])
-    for a, b in zip(rings, rings[1:]):
+    for a, b in zip(rings, rings[1:] + rings[:1] if hole else rings[1:]):
         for i in range(sides):
             j = (i + 1) % sides
             vs = [a[i % len(a)], a[j % len(a)], b[j % len(b)], b[i % len(b)]]
             vs = list(dict.fromkeys(vs))
             if len(vs) > 2:
                 bm.faces.new(vs)
-    for ring in (rings[0], rings[-1]):
+    for ring in () if hole else (rings[0], rings[-1]):
         if len(ring) > 2:
             bm.faces.new(ring)
     return _finish(bm, name, loc, rot, m, bevel, segs, smooth)
@@ -513,28 +562,35 @@ def vary(ob, materials, seed=0, by="island"):
 
 # ---------- game output ----------
 
-def atlas(obs, png_path, name="Palette"):
+def atlas(obs, png_path, name="Palette", gloss=False):
     """Replace all flat colors with ONE material and a tiny palette texture.
 
     Keeps a model at a single draw call in Unity. Emissive materials stay separate.
-    Roughness and metallic are averaged away, so call this only for flat-color styles.
+    Roughness and metallic are averaged away, so call this only for flat-color styles, or use gloss=True:
+    then <png_path without _palette>_mask.png carries them (paint, chrome, rubber). Transparent materials stay separate.
     """
     used = []
     for ob in obs:
         for x in ob.data.materials:
-            if x and not x.get("emit") and x not in used:
+            if x and not x.get("emit") and not x.get("clear") and x not in used:
                 used.append(x)
-    n = max(1, math.ceil(math.sqrt(len(used))))
+    look = lambda x: tuple(round(next(n for n in x.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs[s].default_value, 2) for s in ("Roughness", "Metallic")) if gloss else ()
+    key = lambda x: (x["hex"].lower(), *look(x))
+    tones = list(dict.fromkeys(key(x) for x in used))                  # the same color needs only one field
+    n = max(1, math.ceil(math.sqrt(len(tones))))
     px = n * 8
     img = bpy.data.images.new(name, px, px)
     buf = [0.5, 0.5, 0.5, 1.0] * (px * px)
-    for i, x in enumerate(used):
-        h = x["hex"].lstrip("#")
+    glossy = [0.0, 1.0, 0.0, .2] * (px * px)
+    for i, (h, *rm) in enumerate(tones):
+        h = h.lstrip("#")
         rgb = [int(h[k:k + 2], 16) / 255 for k in (0, 2, 4)]
         for yy in range(8):
             for xx in range(8):
                 o = 4 * ((i // n * 8 + yy) * px + i % n * 8 + xx)
                 buf[o:o + 3] = rgb
+                if rm:
+                    glossy[o:o + 4] = rm[1], 1.0, 0.0, 1 - rm[0]
     img.pixels[:] = buf
     img.filepath_raw = os.path.abspath(png_path)
     img.file_format = "PNG"
@@ -549,17 +605,30 @@ def atlas(obs, png_path, name="Palette"):
     tex.image = img
     tex.interpolation = "Closest"
     links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    if gloss:
+        stem = os.path.splitext(os.path.abspath(png_path))[0].removesuffix("_palette")
+        pal.name = os.path.basename(stem) + "_baked"                   # the Unity importer finds the mask by this name
+        mk = bpy.data.images.new(name + "_mask", px, px, alpha=True, is_data=True)
+        mk.alpha_mode = "CHANNEL_PACKED"
+        mk.pixels[:] = glossy
+        mk.filepath_raw, mk.file_format = stem + "_mask.png", "PNG"
+        mk.save()
+        t2, sep, inv = nodes.new("ShaderNodeTexImage"), nodes.new("ShaderNodeSeparateColor"), nodes.new("ShaderNodeMath")
+        t2.image, t2.interpolation, inv.operation = mk, "Closest", "SUBTRACT"
+        inv.inputs[0].default_value = 1
+        for a, z in ((t2.outputs[0], sep.inputs[0]), (sep.outputs[0], bsdf.inputs["Metallic"]), (t2.outputs["Alpha"], inv.inputs[1]), (inv.outputs[0], bsdf.inputs["Roughness"])):
+            links.new(a, z)
     for ob in obs:
         me = ob.data
         old = list(me.materials)
         uv = me.uv_layers.get("UVMap") or me.uv_layers.new(name="UVMap")
-        keep = [x for x in old if x and x.get("emit")]
+        keep = [x for x in old if x and (x.get("emit") or x.get("clear"))]
         idx = []
         for p in me.polygons:
             x = old[p.material_index] if old else None
             idx.append(1 + keep.index(x) if x in keep else 0)
             if x in used:
-                i = used.index(x)
+                i = tones.index(key(x))
                 for li in p.loop_indices:
                     uv.data[li].uv = ((i % n + 0.5) / n, (i // n + 0.5) / n)
         me.materials.clear()
@@ -586,8 +655,10 @@ def _strip_paths(path):
     open(path, "wb").write(raw)
 
 
-def export_fbx(path, obs=None):
-    """FBX with Unity-friendly axes, no leaf bones, one clip per action.
+def export_fbx(path, obs=None, clips=True):
+    """clips=False leaves the animations out: a character that borrows the clips of another one.
+
+    FBX with Unity-friendly axes, no leaf bones, one clip per action.
 
     Textures stay separate files next to the FBX: Unity links them by name when both are
     copied into the same folder, but leaves embedded textures unassigned. Stripped paths also
@@ -609,7 +680,7 @@ def export_fbx(path, obs=None):
         names = {b.name for o in bpy.context.selected_objects if o.type == "ARMATURE" for b in o.data.bones}
         with open(os.path.splitext(os.path.abspath(path))[0] + "_clips.txt", "w") as f:
             f.write("humanoid\n" if {"upper_arm.L", "thigh.L"} <= names else "generic\n")
-            f.writelines(f"{x.name} {'loop' if x.use_cyclic else 'once'}\n" for x in bpy.data.actions)
+            f.writelines(f"{x.name} {'loop' if x.use_cyclic else 'once'}\n" for x in bpy.data.actions if clips)
         # Unity shows the first clip as the model's default pose, so make that the rest pose.
         arm = next(o for o in bpy.context.selected_objects if o.type == "ARMATURE")
         rest = bpy.data.actions.new("0_Rest")
@@ -623,7 +694,7 @@ def export_fbx(path, obs=None):
         filepath=os.path.abspath(path), use_selection=True, apply_scale_options="FBX_SCALE_ALL",
         axis_forward="-Z", axis_up="Y", bake_space_transform=not has_rig,
         mesh_smooth_type="FACE", add_leaf_bones=False, use_armature_deform_only=True,
-        bake_anim=has_rig, bake_anim_use_all_actions=has_rig, bake_anim_use_nla_strips=False,
+        bake_anim=has_rig, bake_anim_use_all_actions=has_rig and clips, bake_anim_use_nla_strips=False,
         bake_anim_simplify_factor=0.0, path_mode="STRIP", embed_textures=False)
     if has_rig:
         arm.animation_data.action = None

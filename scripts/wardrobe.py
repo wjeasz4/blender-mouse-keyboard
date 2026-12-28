@@ -1,9 +1,10 @@
 """Fantasy clothes for realistic humans, tailored to the body they are put on.
 
-human.make(outfit="knight" | "ranger" | "mage", colors={...}) calls dress(). Cloth is grown from the skin,
+human.make(outfit="knight" | "ranger" | "mage" or one of outfits.py, colors={...}) calls dress(). Cloth is grown from the skin,
 plates are wrapped around measured cross sections, so the same outfit fits a thin old woman and a huge man.
 """
 import math
+import types
 
 import bmesh
 import bpy
@@ -12,6 +13,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import kit
+import outfits
 import textures as x
 
 STYLES = {
@@ -19,6 +21,7 @@ STYLES = {
     "ranger": dict(cloth="#5d6440", pants="#4a3d2c", metal="#6d6a62", trim="#8a6a35", leather="#5a3a22", cape="#3b4a30"),
     "mage": dict(cloth="#2c3a66", pants="#2b2a33", metal="#8a8172", trim="#b8913f", leather="#4a3020", cape="#26305a"),
 }
+STYLES |= {n: c for n, (c, _) in outfits.MORE.items()}
 TORSO = {"hips", "spine", "chest", "shoulder.L", "shoulder.R"}
 HAND = ("hand.", "thumb", "index", "middle", "ring", "pinky")
 
@@ -56,7 +59,7 @@ class Tailor:
         if name not in self.mats:
             c = self.c[name]
             self.mats[name] = {"metal": lambda: x.metal("metal", c, rust=self.c.get("rust", .12), rough=.36), "trim": lambda: x.metal("trim", c, rough=.34),
-                               "leather": lambda: x.leather("leather", c)}.get(name, lambda: x.cloth(name, c, 520))()
+                               "leather": lambda: x.leather("leather", c), "fur": lambda: x.fur("fur", c)}.get(name, lambda: x.cloth(name, c, 520) if isinstance(c, str) else x.camo(name, c))()
         return self.mats[name]
 
     def add(self, ob, bones, cloth=False):
@@ -84,8 +87,8 @@ class Tailor:
         return ob
 
     # ---- cloth grown from the skin ----
-    def shell(self, name, pick, gap, smooth, m):
-        """pick: bool per vertex. Returns the vertices whose skin is now hidden."""
+    def shell(self, name, pick, gap, smooth, m, puff=None):
+        """pick: bool per vertex, puff: (height, distance) of padded rolls. Returns the vertices whose skin is now hidden."""
         fs = [f for f in self.faces if all(pick[i] for i in f)]
         ids = sorted({i for f in fs for i in f})
         idx = {i: k for k, i in enumerate(ids)}
@@ -109,6 +112,12 @@ class Tailor:
         for _ in range(2):
             Q = np.array(out)
             out = [Vector(q) for q in Q * .5 + Q[pad].mean(1) * .5]
+        if puff:
+            for i, p in enumerate(out):
+                b = self.arm.data.bones[self.bone[ids[i]]]
+                n = body.find_nearest(p)[1]
+                s = (p - b.head_local).dot((b.tail_local - b.head_local).normalized()) if b.name[-2:] in (".L", ".R") else p.z
+                out[i] = p + n * puff[0] * (abs(math.sin(math.pi * s / puff[1])) - .5)
         me = bpy.data.meshes.new(name)
         me.from_pydata(out, [], [[idx[i] for i in f] for f in fs])
         me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
@@ -373,6 +382,7 @@ class Tailor:
             m = max(0, min(.6, (knee + .04 * self.H - v.z) / (.2 * self.H)))      # long robes give way to the calves
             w = {"hips": 1 - k + .001, "thigh.L": k * l * (1 - m), "thigh.R": k * (1 - l) * (1 - m)}
             return w | ({"shin.L": k * l * m, "shin.R": k * (1 - l) * m} if m else {})
+        self.last = P, bones or w
         self.add(self.grid(name, P, m, thick=.005, full=True), bones or w)
         if trim:
             self.cord(P[-1], .0045, trim, bones or w)
@@ -436,6 +446,7 @@ class Tailor:
             a = max(0, min(1, (zh - v.z) / (.10 * H) + .5))
             b = max(0, min(1, (zk - v.z) / (.08 * H) + .5))
             return {"cape1": (1 - a) + .001, "cape2": a * (1 - b), "cape3": a * b}
+        self.last = P, w
         self.add(self.grid("cape", P, m, closed=False, thick=.005, full=True), w)
         edge = [r[0] for r in P] + P[-1][1:-1] + [r[-1] for r in P[::-1]]
         if trim:
@@ -453,7 +464,7 @@ class Tailor:
         n, nv = 11, 13
         G = []
         for j in range(nv):
-            c = Vector((a.x, a.y, .012)) + d * (L * (-.10 + 1.085 * j / (nv - 1)))
+            c = Vector((a.x, a.y, .012)) + d * (L * (-.29 + 1.275 * j / (nv - 1)))
             row = []
             for i in range(n):
                 q = math.pi * i / (n - 1)
@@ -474,6 +485,9 @@ class Tailor:
             if k == pieces - 1:                                # close the toe
                 e = G[-1][0] + d * .012
                 P.append([e + (q - G[-1][0]) * .45 for q in P[-1]])
+            if k == 0:                                         # and the heel
+                e = G[0][0] - d * .010
+                P.insert(0, [e + (q - G[0][0]) * .45 for q in P[0]])
             self.add(self.grid("sabaton", P, m, closed=False), {f"foot.{s}": 1})
             if trim:
                 self.cord(P[-1], .0028, trim, {f"foot.{s}": 1}, closed=False)
@@ -532,7 +546,7 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
         wrist |= (t.bone == f"forearm.{s}") & (k > .97)
     upper = ~hands & ~feet & ~head & ~wrist & ~np.char.startswith(t.bone.astype(str), "shin") & ~(np.char.startswith(t.bone.astype(str), "thigh") & (z < hip.z - .03 * H))
     lower = ~hands & ~feet & ~np.isin(t.bone, ["head", "neck", "chest", "shoulder.L", "shoulder.R", "upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R"]) & (z < waist + .02 * H)
-    gone = set(t.shell("breeches", lower, .006, 12, "pants")) | set(t.shell("shirt", upper, .010, 14, "cloth"))
+    gone = set(t.shell("breeches", lower, c.get("loose", .006), 12, "pants", c.get("puff"))) | set(t.shell("shirt", upper, c.get("fit", .010), 14, "cloth", c.get("puff")))
 
     pit = t.at("upper_arm.L").z - .045 * H
 
@@ -543,6 +557,11 @@ def dress(base, arm, style, colors, path, name, size=2048, extra=()):
         return f
     both = lambda s: {f"upper_arm.{s}": .6, f"shoulder.{s}": .4}
 
+    if style in outfits.MORE:
+        z_ = types.SimpleNamespace(H=H, waist=waist, hip=hip.z, neck=neck.z, knee=t.at("shin.L").z, top=top)
+        t.cowl, t.gorget = (lambda m: _cowl(t, m)), (lambda m, trim: _gorget(t, m, trim))
+        gone |= set(outfits.MORE[style][1](t, z_) or ())
+        return t.bake(name, path, size), gone
     if style == "knight":
         for s in "LR":
             t.limb("cuisse", f"thigh.{s}", .60, .88, .012, "metal", "trim")

@@ -96,10 +96,13 @@ def _pole_angle(arm, upper, lower, pole):
     return -ang if x.cross(want).angle(u.tail_local - u.head_local) < 1 else ang
 
 
-def quadruped(name="Beast", height=0.6, length=0.75, width=0.2, neck=0.3, head=0.25, tail=0.45, foot=0.07):
+def quadruped(name="Beast", height=0.6, length=0.75, width=0.2, neck=0.3, head=0.25, tail=0.45, foot=0.07, rise=(.6, .8), dip=.15, joint=.47, hock=.05, droop=1.0, necks=1, extra=()):
     """Four-legged rig: height is the shoulder height, length runs shoulder to hip.
 
     Legs are front/hind + L/R: "thigh.FL", "shin.FL", "foot.FL", ... with ik_foot.* and ik_knee.*.
+    rise: neck direction (forward, up); dip: how much the nose points down; joint: knee height, .47 = halfway.
+    hock: how far the hind joint points back. droop: 1 = tail out like a fox, 2.5 = hanging like a horse. necks=2: "neck2" for long necks.
+    extra: more bones [(name, head, tail, parent)], for wings, jaws, saddles.
     """
     H, y0, y1 = height, -length / 2, length / 2
     data = bpy.data.armatures.new(name)
@@ -117,26 +120,34 @@ def quadruped(name="Beast", height=0.6, length=0.75, width=0.2, neck=0.3, head=0
     bone("hips", (0, y1, H), (0, y1 * .35, H), "root")
     bone("spine", (0, y1 * .35, H), (0, y0 * .35, H), "hips")
     bone("chest", (0, y0 * .35, H), (0, y0, H * 1.02), "spine")
-    n1 = Vector((0, y0 - neck * .6, H * 1.02 + neck * .8))
-    bone("neck", (0, y0, H * 1.02), n1, "chest")
-    bone("head", n1, n1 + Vector((0, -head, -head * .15)), "neck")
+    n1 = Vector((0, y0 - neck * rise[0], H * 1.02 + neck * rise[1]))
+    n0 = Vector((0, y0, H * 1.02))
+    if necks == 2:
+        mid = n0.lerp(n1, .5) + Vector((0, -neck * .07, -neck * .05))
+        bone("neck", n0, mid, "chest")
+        bone("neck2", mid, n1, "neck")
+    else:
+        bone("neck", n0, n1, "chest")
+    bone("head", n1, n1 + Vector((0, -1, -dip)) * head * (math.sqrt(1.0225 / (1 + dip * dip)) if dip != .15 else 1), "neck2" if necks == 2 else "neck")
     t0 = Vector((0, y1, H))
     for i in range(3):
-        t1 = t0 + Vector((0, tail / 3 * .85, -tail / 3 * (.6 - i * .35)))
+        t1 = t0 + Vector((0, tail / 3 * (.85 if droop == 1 else (.75, .28, .05)[i]), -tail / 3 * ((.6 - i * .35) if droop == 1 else (.55, .92, 1.0)[i])))
         bone(f"tail{i + 1}", t0, t1, f"tail{i}" if i else "hips")
         t0 = t1
     an = foot * .7
     for k, y, par, bend in (("F", y0 * .92, "chest", -1), ("H", y1 * .92, "hips", 1)):
         for s, sg in SIDES:
             x = width / 2 * sg
-            kz = an + (H * .95 - an) * .47
-            top, knee, ank = (x, y, H * .95), (x, y + bend * H * .05, kz), (x, y, an)
+            kz = an + (H * .95 - an) * joint
+            top, knee, ank = (x, y, H * .95), (x, y + bend * H * (hock if bend > 0 else .05), kz), (x, y, an)
             toe = (x, y - foot, foot * .15)
             bone(f"thigh.{k}{s}", top, knee, par)
             bone(f"shin.{k}{s}", knee, ank, f"thigh.{k}{s}")
             bone(f"foot.{k}{s}", ank, toe, f"shin.{k}{s}")
             bone(f"ik_foot.{k}{s}", ank, toe, "root", deform=False)
             bone(f"ik_knee.{k}{s}", (x, y + bend * H, kz), (x, y + bend * H * 1.1, kz), "root", deform=False)
+    for q in extra:
+        bone(*q)
     bpy.ops.object.mode_set(mode="OBJECT")
     for pb in arm.pose.bones:
         pb.rotation_mode = "QUATERNION"
@@ -209,6 +220,13 @@ def bind_soft(arm, parts, name="Body", sharp=7, soften=0):
     B = arm.data.bones
     weights, order = [], []
     for ob, bones in parts:
+        if callable(bones):      # exact weights: function of the vertex position that returns {bone: weight}
+            for v in ob.data.vertices:
+                w = sorted(((x, b) for b, x in bones(ob.matrix_world @ v.co).items() if x > .01), reverse=True)[:4]
+                s = sum(x for x, _ in w)
+                weights.append([(b, x / s) for x, b in w])
+            order.append(ob)
+            continue
         bones = [bones] if isinstance(bones, str) else list(bones)
         rows = []
         for v in ob.data.vertices:
@@ -554,13 +572,13 @@ def drape(arm, act, margin=6, swing=5):
         z = zn - .05 * H - (zn - zh + .03 * H) * i / 10
         b = next(b for b in ("chest", "spine", "hips") if z > B[b].head_local.z - (1 if b == "hips" else 0))
         for x in (-.05 * H, .05 * H):
-            back.append((b, B[b].matrix_local.inverted() @ Vector((x, y0 + .012 * H, z))))
+            back.append((b, B[b].matrix_local.inverted() @ Vector((x, y0 + .018 * H, z))))
     for k in range(n + 1):
         sc.frame_set(a + k)
         root = cape[0].head.copy()
         rest = [arm.data.bones[f"cape{i}"].tail_local - arm.data.bones[f"cape{i}"].head_local for i in (1, 2, 3)]
         hits = []                                             # points at the back of the legs: (height, how far back)
-        for s in "LR":
+        for s in "" if "floor" in act else "LR":              # a rider has the legs beside the horse
             sh, ft = arm.pose.bones[f"shin.{s}"], arm.pose.bones[f"foot.{s}"]
             for t in (0, .35, .7, 1):
                 p = sh.head.lerp(sh.tail, t)
@@ -579,7 +597,7 @@ def drape(arm, act, margin=6, swing=5):
                 if z < top - .02 * H and math.hypot(top - z, y - p.y) < length * 1.35:
                     want = max(want, math.atan2(y - p.y, top - z))
             want = min(want, math.radians(88))
-            room = max(0.0, p.z - .015 * H - .01 * H * (2 - j)) / length                     # the floor
+            room = max(0.0, p.z - act.get("floor", 0) - .015 * H - .01 * H * (2 - j)) / length                     # the floor
             want = max(want, math.acos(min(1, room)))
             need[k, j] = want
             p = p + Vector((0, math.sin(want), -math.cos(want))) * length
@@ -814,7 +832,7 @@ def check(arm, act, planted=None):
         gap = max((rec[0][n].translation - rec[-1][n].translation).length for n in deform)
         if gap > 0.002 * H:
             warn.append(f"loop jumps {gap * 100:.1f} cm at the end")
-    for n in [n for n in deform if n.startswith("foot.")]:
+    for n in [n for n in deform if n.startswith("foot.") and "floor" not in act]:
         s = n[5:]
         ln = arm.data.bones[n].length
         toe = [r[n] @ Vector((0, ln, 0)) for r in rec]

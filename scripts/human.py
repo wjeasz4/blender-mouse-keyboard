@@ -786,6 +786,9 @@ def make(name="Human", gender="male", age=30, height=None, muscle=.5, weight=.5,
         bpy.context.view_layer.objects.active = obs[0]
         bpy.ops.object.join()
         obs[0].name = obs[0].data.name = new
+        used = {i for f in obs[0].data.polygons for i in f.vertices}
+        if len(used) < len(obs[0].data.vertices):
+            _drop(obs[0], verts=[i for i in range(len(obs[0].data.vertices)) if i not in used])
         obs[0]["layered"] = True      # check.py: thin hair layers are meant to be open and stacked
         return rig._parent(arm, obs[0])
     tail = "_LOD0" if lods else ""
