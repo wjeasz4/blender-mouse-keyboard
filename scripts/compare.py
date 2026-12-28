@@ -3,6 +3,8 @@
     python compare.py photo.jpg model.blend                      # finds the camera angle by itself
     python compare.py photo.jpg model.blend --view side          # front, side (left side), right, back, top, or --yaw 30 --pitch 10
     python compare.py photo.jpg model.blend --box 120,40,800,900 # where the subject is, in pixels of the photo
+    python compare.py photo.jpg model.blend --outline "120,400 300,80 640,90 800,410"   # corner points around the subject, in pixels:
+                                                                 # look at the photo and give 15-40 points. Best for busy backgrounds
     python compare.py photo.jpg model.blend --mask mask.png      # white = subject; a PNG with transparency needs nothing
 
 Writes <model>_compare.png: photo, model from the same angle, both outlines on top of each other (red photo, blue model),
@@ -28,6 +30,7 @@ def options(argv):
     ap.add_argument("--pitch", type=float)
     ap.add_argument("--box", default="")
     ap.add_argument("--mask", default="")
+    ap.add_argument("--outline", default="")
     ap.add_argument("--only", default="", help="names of the objects to compare, with commas")
     ap.add_argument("--action", default="")
     ap.add_argument("--frame", type=int, default=1)
@@ -122,6 +125,16 @@ def largest(m, fill=True):
         small = [i for i in range(1, len(s)) if s[i] < .02 * out.sum()]
         out |= np.isin(lab, small)
     return out
+
+
+def polygon(pts, w, h):
+    """Filled outline, first row = top."""
+    y, x = np.mgrid[0:h, 0:w] + .5
+    m = np.zeros((h, w), bool)
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+        if y0 != y1:
+            m ^= ((y0 > y) != (y1 > y)) & (x < (x1 - x0) * (y - y0) / (y1 - y0) + x0)
+    return m
 
 
 def subject(im, box):
@@ -454,17 +467,19 @@ def main():
         if o.type == "MESH" and o not in obs:
             o.hide_render = True
     photo = load(a.photo)
-    if a.mask:
+    if a.outline:
+        mask = polygon([[float(v) for v in p.split(",")] for p in a.outline.split()], photo.shape[1], photo.shape[0])
+    elif a.mask:
         m = load(a.mask)
         m = m[..., :3].mean(2) * m[..., 3] > .5
         mask = resize(m.astype(np.float32), photo.shape[1], photo.shape[0]) > .5
     else:
         s, w, h = subject(photo, [float(v) for v in a.box.split(",")] if a.box else None)
         if s.sum() < .01 * s.size:
-            sys.exit("WARN no subject found in the photo: give --box or --mask")
+            sys.exit("WARN no subject found in the photo: give --outline, --box or --mask")
         rim = np.concatenate([s[0], s[-1], s[:, 0], s[:, -1]]).mean()
         if rim > .12:
-            print("WARN the subject touches the rim of the photo or was not separated well: check the red outline, use --box or --mask")
+            print("WARN the subject touches the rim of the photo or was not separated well: check the red outline, use --outline")
         big = blur(resize(s.astype(np.float32), photo.shape[1], photo.shape[0]), max(1, photo.shape[1] // 400))
         mask = big > .5
     P, V = cloud(obs)

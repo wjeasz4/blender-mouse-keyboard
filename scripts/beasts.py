@@ -128,6 +128,8 @@ def make(what, name=None, path=None, colors=None, size=1.0, flat=False, tris=Non
     arm = out if out is not None else b.arm
     arm["beast"], arm["size"] = what, size
     arm.name = arm.data.name = b.name + "_Rig"
+    if flat:                                                         # one material, one tiny texture
+        k.atlas([o for o in arm.children_recursive if o.type == "MESH"], b.path + "_palette.png", gloss=True)
     return arm
 
 

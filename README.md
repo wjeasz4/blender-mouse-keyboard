@@ -8,6 +8,22 @@ You describe what you want. Claude builds it in Blender without opening a window
 
 ![A knight, a ranger, a wizard, a fox and a treasure chest in a forest, all made by the skill](docs/showcase.jpg)
 
+A medieval village kit whose pieces snap together, and people to live in it:
+
+![A street with timber-framed houses, a town gate, a market stall and a well](docs/village.jpg)
+
+![Twenty different villagers in the street](docs/crowd.jpg)
+
+![A knight in plate armor riding a brown horse through the village](docs/rider.jpg)
+
+Animals and creatures with fur, feathers and scales, all animated:
+
+![A bear, a wolf, a flying dragon, a skeleton with a shield, an orc in armor and an eagle](docs/creatures.jpg)
+
+Vehicles whose wheels, doors, sails and propellers are separate parts:
+
+![A truck, a car, a sailing ship and a propeller plane](docs/vehicles.jpg)
+
 Realistic people, from one sentence each:
 
 ![Four realistic people: a bearded man in a jacket, a woman in a striped blouse, an old man in a suit, a worker in overalls](docs/people.jpg)
@@ -15,6 +31,10 @@ Realistic people, from one sentence each:
 In fantasy clothes, tailored to each body, with capes that swing in every animation:
 
 ![A ranger in green and leather, a knight in plate armor with a red cape, a mage in a blue robe](docs/fantasy.jpg)
+
+And in six more outfits:
+
+![A soldier, a villager, a maid, a king, a ninja and an astronaut walking](docs/outfits.jpg)
 
 Seven haircuts, laid lock by lock:
 
@@ -32,6 +52,10 @@ The same models inside Unity:
 
 ![Knight, wizard, fox and chest rendered in Unity](docs/unity.jpg)
 
+Capes and long hair react live in Unity. From left to right: standing, running, wind from the side, standing again:
+
+![A mage and a knight in Unity whose capes swing with speed and wind](docs/sway.jpg)
+
 *Everything on this page was made with the scripts in [`examples/`](examples). Only the title text on the first picture was added afterwards.*
 
 ## What you can ask for
@@ -42,8 +66,13 @@ The same models inside Unity:
 - "Make a realistic knight in plate armor with a red cape. He should attack, block and fall."
 - "Make a wizard with a long beard, a pointed hat and a glowing staff."
 - "Make a fox that walks and runs."
+- "Make a knight riding a black horse."
+- "Make a dragon that flies and attacks."
+- "Make a medieval village kit for my game, stone houses."
+- "Make 20 different townspeople."
+- "Make a yellow taxi with doors that open."
 - "Make a realistic old treasure chest, wood and rusty iron."
-- "Here is a picture. Make this chest in the same style."
+- "Here is a photo. Make this and compare it with the photo."
 - "This model looks crude. Improve it."
 
 ## Why use it
@@ -52,6 +81,8 @@ The same models inside Unity:
 - **Fast.** On a laptop with an RTX 5060, the characters, the fox and the trees above each take about 6 to 16 seconds to build, check and render. The realistic chest takes about 27, because its textures are baked. Claude's own thinking and writing time comes on top.
 - **It checks its own work.** Claude looks at the model from several angles after every version and corrects it.
 - **It measures what eyes miss.** Floating pieces, flickering surfaces, inside-out faces, sliding feet and loops that jump are detected automatically.
+- **It can measure against your photo.** Claude puts your picture and the model side by side from the same angle and reads off what is too wide, too low or missing.
+- **Natural motion.** 86 clips made by animators are included and fit every person: walking, sneaking, sword fights, dancing, swimming, sitting and more.
 - **Game-ready.** One material per model in most cases, separate animation clips, a valid Humanoid avatar for people, and the exact movement speed to use so feet do not slide.
 - **Tested in Unity.** If Unity is installed, Claude can import the result into a throwaway project and look at it there. Your own projects are not touched.
 
@@ -94,9 +125,9 @@ python scripts/setup_human.py
 
 It installs the free [MPFB](https://extensions.blender.org/add-ons/mpfb/) extension and the skin, eye, hair and clothes packs of the [MakeHuman community](https://static.makehumancommunity.org/assets/assetpacks.html) from their official sites. They are not stored in this repository because of their size, and because MPFB has its own licence (GPL). The packs are CC0: you may use the characters in commercial games.
 
-You get adults of any age and build, clothed, with a full skeleton including fingers, three detail levels, and 52 face shapes with the standard ARKit names. They wear modern clothes or one of three fantasy outfits (knight, ranger, mage) in the colors you want. A light version for phones has about 25,000 triangles up close and 4,000 far away.
+You get adults of any age and build, clothed, with a full skeleton including fingers, three detail levels, and 52 face shapes with the standard ARKit names. They wear modern clothes or one of nine tailored outfits (knight, ranger, mage, soldier, villager, maid, king, ninja, astronaut) in the colors you want. A light version for phones has about 25,000 triangles up close and 4,000 far away.
 
-Thirteen clips are ready for every person: idle, walk, run, jump, attack, punch, hit, death, block, wave, cheer, talk and sit.
+Without this download you still get everything else, including stylized people, crowds, animals, vehicles and the village. Only realistic people, the realistic orc and the realistic knight on the horse need it.
 
 ## Using the models in Unity
 
@@ -107,6 +138,9 @@ Textures, rig, looping and cape movement are then set up for you. Nothing outsid
 
 3. For realistic people, copy [`unity/BlendsmithFace.cs`](unity/BlendsmithFace.cs) anywhere in your project and add it to the character. It blinks, looks around, smiles, gets angry, and moves the mouth while an audio source plays.
 
+4. For a cape or long hair that reacts to movement and wind, add [`unity/BlendsmithSway.cs`](unity/BlendsmithSway.cs) to the character. `BlendsmithSway.globalWind = new Vector3(3, 0, 1);` sets the wind for everyone.
+5. For vehicles, add [`unity/BlendsmithVehicle.cs`](unity/BlendsmithVehicle.cs). Wheels roll with the movement, `steer` turns the front wheels, `Open("Door_L", true)` opens a door. Driving itself stays your own code.
+
 ## Tips for better results
 
 1. **Give a reference picture.** Nothing improves the result more.
@@ -115,7 +149,7 @@ Textures, rig, looping and cape movement are then set up for you. Nothing outsid
 
 ## What it is not good at
 
-Film-quality humans, a likeness of a specific person, animal fur, simulated cloth and exact lip sync. Realistic people are at the level of a mobile or indie game: long hair looks a little stiff, and a cape follows the prepared clips but does not react to wind. Animals are stylized. For more, a ready-made model or motion capture works better, and the skill will tell you so.
+Film-quality humans, a likeness of a specific person, close-up animal fur and exact lip sync. Realistic people and animals are at the level of a mobile or indie game. A cape swings with movement and wind, but it does not fold like real cloth. Matching a photo works for shape and proportions; fine detail still depends on Claude's eye. The scripts were tested in Unity on a PC, not yet on many phones, so measure a full village or a large crowd on your target device. For more, a ready-made model works better, and the skill will tell you so.
 
 ## Try it without Claude
 
@@ -126,6 +160,13 @@ python scripts/make.py examples/fox.py
 python scripts/make.py examples/chest.py
 python scripts/make.py examples/human.py      # after setup_human.py
 python scripts/make.py examples/fantasy.py    # after setup_human.py
+python scripts/make.py examples/garage.py     # WHO=car, truck, plane, ship
+python scripts/make.py examples/bestiary.py   # WHO=wolf, bear, horse, eagle, dragon, skeleton, orc
+python scripts/make.py examples/rider.py      # after setup_human.py
+python scripts/make.py examples/costumes.py   # after setup_human.py
+python scripts/village.py --out village --style plaster
+python scripts/crowd.py village 20 --out crowd
+python scripts/compare.py photo.jpg car.blend
 python scripts/unity_check.py fox.fbx chest.fbx
 ```
 
@@ -136,12 +177,20 @@ The files are written to the current folder. `party.py` makes the ranger; set th
 | File | What it is |
 |---|---|
 | `SKILL.md` | Main instructions for Claude |
-| `references/` | Guides for modeling, animation and working in an open Blender window |
+| `references/` | Guides for modeling, people, animation, the ready-made library and working in an open Blender window |
 | `scripts/kit.py` | Building blocks: beveled parts, roofs, arches, colors, FBX export |
 | `scripts/character.py` | Complete characters: faces, hair, hands, clothes, armor |
 | `scripts/human.py` | Realistic people: body, face, skin, beard, clothes, face shapes, detail levels |
 | `scripts/hair.py` | Haircuts for realistic people, laid lock by lock |
 | `scripts/wardrobe.py` | Armor, leather, robes and capes measured to the body |
+| `scripts/outfits.py` | Soldier, villager, maid, king, ninja, astronaut |
+| `scripts/gear.py` | Swords, axes, bows, staffs, shields, helmets, crowns and hats |
+| `scripts/crowd.py` | Many different people at once |
+| `scripts/beasts.py`, `creatures.py`, `fur.py` | Horse, wolf, bear, eagle, dragon, skeleton, orc, riding and fur |
+| `scripts/vehicles.py` | Car, truck, plane, ship |
+| `scripts/village.py` | Medieval village kit |
+| `scripts/motions.py`, `data/` | 86 recorded motions and the code that fits them to any person |
+| `scripts/compare.py` | Compares a model with a photo |
 | `scripts/setup_human.py` | One-time download for realistic people |
 | `scripts/textures.py` | Realistic wood, stone, metal, leather and cloth, baked to textures |
 | `scripts/rig.py` | Skeletons for people and four-legged animals, walk, run, idle, ten more ready-made clips, capes, custom clips, motion checks |
@@ -149,10 +198,14 @@ The files are written to the current folder. `party.py` makes the ranger; set th
 | `scripts/check.py` | Finds geometry defects |
 | `scripts/make.py` | Runs everything with one command |
 | `scripts/unity_check.py` | Tests an FBX in a throwaway Unity project |
-| `unity/` | Import script and face controller for your own Unity project |
+| `unity/` | Import script, and controllers for faces, capes and hair, and vehicles |
 | `examples/` | Everything shown on this page |
 
 The first version worked by clicking through Blender with the mouse and keyboard. That mode still exists for when you want to change a scene in an open window.
+
+## Credits
+
+The motions in `data/motions.npz` come from [Quaternius](https://quaternius.com/)' Universal Animation Library 1 and 2 (Standard), released as CC0. Realistic people are built with [MPFB](https://extensions.blender.org/add-ons/mpfb/) and the asset packs of the MakeHuman community, which are downloaded separately.
 
 ## Türkçe
 
@@ -164,6 +217,16 @@ Blendsmith, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar: bina
 
 **Gerçekçi insanlar:** bir kereye mahsus `python scripts/setup_human.py` komutu gerekir (resmi sitelerden yaklaşık 490 MB indirir; Claude önce sana sorar). Sonra "40 yaşında, sakallı, iri bir adam yap" demen yeter. Karakter giyinik gelir, parmakları ve 52 yüz ifadesi vardır. Unity'de `unity/BlendsmithFace.cs` dosyasını karaktere eklersen göz kırpar, etrafa bakar, gülümser ve ses çalarken ağzını oynatır.
 
-**Zırh ve pelerin:** "Kırmızı pelerinli, zırhlı gerçekçi bir şövalye yap" diyebilirsin. Şövalye, korucu ve büyücü kıyafeti her bedene kendi ölçüsünde dikilir, renkleri değişir. Pelerin her harekette sallanır. Yedi saç modeli ve 13 hazır hareket vardır: bekleme, yürüme, koşma, zıplama, saldırı, yumruk, darbe alma, ölüm, savunma, el sallama, sevinme, konuşma, oturma. Telefon için "hafif sürüm" istemen yeter.
+**Zırh ve pelerin:** "Kırmızı pelerinli, zırhlı gerçekçi bir şövalye yap" diyebilirsin. Dokuz kıyafet (şövalye, korucu, büyücü, asker, köylü, hizmetçi, kral, ninja, astronot) her bedene kendi ölçüsünde dikilir, renkleri değişir. Kılıç, balta, yay, asa, kalkan, miğfer ve taç gibi eşyalar ele ve başa oturur. Pelerin her harekette sallanır. Yedi saç modeli ve animatörlerin hazırladığı 86 doğal hareket vardır: yürüme, koşma, sinsice ilerleme, kılıç dövüşü, dans, yüzme, oturma ve daha fazlası. Telefon için "hafif sürüm" istemen yeter.
 
-**Zayıf olduğu işler:** film kalitesinde insan, belirli bir kişiye birebir benzetme, hayvan kürkü, kumaş simülasyonu, kelimesi kelimesine dudak senkronu.
+**Hayvanlar ve yaratıklar:** at, kurt, ayı, kartal, ejderha, iskelet ve ork; kürkleri, pulları ve hareketleriyle. "Ata binen bir şövalye yap" diyebilirsin.
+
+**Araçlar:** araba, kamyon, uçak ve yelkenli. Tekerlekler, kapılar, pervane ve yelkenler ayrı parçalardır. Unity'de `unity/BlendsmithVehicle.cs` tekerlekleri döndürür, kapıları açar.
+
+**Orta çağ köyü ve kalabalık:** 2 metrelik düzende birbirine oturan ev, sur, kapı, pazar ve sokak parçaları; sıva, taş veya ahşap. "20 farklı köylü yap" dersen hepsi birbirinden farklı olur ve tek küçük dokuyu paylaşır.
+
+**Rüzgâr:** `unity/BlendsmithSway.cs` dosyasını karaktere eklersen pelerin ve uzun saç harekete ve rüzgâra canlı tepki verir.
+
+**Fotoğrafla karşılaştırma:** fotoğraf verirsen Claude modeli aynı açıdan yan yana koyar ve neyin fazla geniş, alçak veya eksik olduğunu ölçer.
+
+**Zayıf olduğu işler:** film kalitesinde insan, belirli bir kişiye birebir benzetme, yakından bakılan hayvan kürkü, gerçek kumaş gibi kıvrılan pelerin, kelimesi kelimesine dudak senkronu. Unity'de bilgisayarda denendi; büyük köyü ve kalabalığı kendi telefonunda ölçmek gerekir.

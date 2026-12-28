@@ -1,6 +1,6 @@
 ---
 name: blendsmith
-description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC, and can test them in Unity. Use for any request to make or fix a 3D model, low-poly or game asset, character, realistic human, knight or face, hair, armor, cape, facial expression, animal, tree, building, prop, weapon, realistic or textured material, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
+description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC, and can test them in Unity. Use for any request to make or fix a 3D model, low-poly or game asset, character, crowd, realistic human, knight or face, hair, armor, clothes, cape, facial expression, animal, horse and rider, dragon, monster, fur, vehicle, car, ship, plane, tree, building, village, prop, weapon, matching a photo, realistic or textured material, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
 ---
 
 # Blender: models and animation, built in the background
@@ -16,6 +16,7 @@ Reply in the user's language, in plain words.
 | Job | Read |
 |---|---|
 | Any model | `references/modeling.md` |
+| Weapon, helmet, animal, creature, rider, vehicle, village, crowd | first `references/library.md`: it is probably already made |
 | Realistic person, face or expression | `references/humans.md` |
 | Rig or animation | also `references/animation.md` |
 | User wants work done in their open Blender window | `references/interface.md` |
@@ -28,6 +29,10 @@ Complete, tested build scripts. Read the closest one before writing the first sc
 | `examples/party.py` | Three finished characters from `character.make`: ranger, knight, wizard |
 | `examples/human.py` | Four realistic people from `human.make`, with face shapes and detail levels |
 | `examples/fantasy.py` | Realistic knight, ranger and mage: tailored armor and cape, all ready-made clips, light version for phones |
+| `examples/costumes.py` | Soldier, villager, maid, king, ninja, astronaut with headgear and recorded motions |
+| `examples/bestiary.py` | Wolf, bear, horse, eagle, dragon, skeleton, orc |
+| `examples/rider.py` | Knight on a horse, clips that fit together |
+| `examples/garage.py` | Car, truck, plane, ship with moving parts |
 | `examples/hero.py` | Blocky character from rigid parts, custom attack clip |
 | `examples/fox.py` | Animal: parts fused into one skin, four-legged rig, walk, trot, gallop |
 | `examples/nature.py` | Trees, fir, bush, rocks |
@@ -68,6 +73,16 @@ k.atlas([body], "tower_palette.png")
 k.export_fbx("tower.fbx")
 ```
 
+## Matching a photo or drawing
+
+When the user gives a picture of the thing to build, look at it yourself first, build, then measure:
+
+```bash
+python <skill>/scripts/compare.py photo.jpg model.blend --outline "120,400 300,80 640,90 800,410 ..."
+```
+
+`--outline` are 15 to 40 points around the subject, in pixels, that you read off the photo. On a plain background leave it out. The script finds the camera angle, writes `<model>_compare.png` (photo, model, both outlines, difference) and prints `MATCH` and `DIFF` lines that say what is too wide, too low or missing. Fix the largest one, run again, and stop around 90 to 95. Check the red line on the sheet first: if it does not follow the subject, the numbers mean nothing. It measures outline, proportion and main colors, not detail; judge the detail yourself.
+
 ## Testing in Unity
 
 When the model is for Unity and Unity is installed, finish with:
@@ -91,12 +106,12 @@ Never overwrite the user's .blend. Load it in a script with `bpy.ops.wm.open_mai
 
 ## Limits
 
-- Strong at: buildings, props, weapons, vehicles, environments, stylized characters and animals, trees and rocks, textured hard-surface props, mechanical and stylized motion.
+- Strong at: buildings, props, weapons, vehicles, environments, stylized characters and crowds, animals and creatures, trees and rocks, textured hard-surface props, recorded human motion from the library.
 - Good at, after a one-time setup: realistic adult humans at game quality, in modern or fantasy clothes (`references/humans.md`).
-- Weak at: film-quality people, a likeness of a specific person, animal fur, simulated cloth, accurate lip sync, and acting that needs motion capture. Say so at the start and suggest a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
+- Weak at: film-quality people, a likeness of a specific person, close-up animal fur, folding cloth, accurate lip sync, and acting that is not in the motion library. Say so at the start and suggest a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
 
 ## Delivery
 
 State the file locations, triangle count, size, clip names and movement speeds, and the flaws that remain. Offer to open the .blend in Blender.
 
-For Unity, tell the user to copy the FBX **together with** the files of the same name beside it (`_palette.png`, or every `_color`, `_normal` and `_mask.png`, and `_clips.txt`) into a folder called `BlenderModels`, and offer `unity/BlenderModelsImporter.cs` for an `Editor` folder: it sets up the rig, loops and textures automatically. For realistic humans also offer `unity/BlendsmithFace.cs` (blinking, moods, talking). Without the importer they have to do the steps in `references/animation.md` by hand. Ask before changing anything in their project.
+For Unity, tell the user to copy the FBX **together with** the files of the same name beside it (`_palette.png`, or every `_color`, `_normal` and `_mask.png`, and `_clips.txt`) into a folder called `BlenderModels`, and offer `unity/BlenderModelsImporter.cs` for an `Editor` folder: it sets up the rig, loops and textures automatically. For realistic humans also offer `unity/BlendsmithFace.cs` (blinking, moods, talking), for capes and long hair `unity/BlendsmithSway.cs` (moves with speed and wind), and for vehicles `unity/BlendsmithVehicle.cs`. These go on the object and anywhere outside an `Editor` folder. Without the importer they have to do the steps in `references/animation.md` by hand. Ask before changing anything in their project.

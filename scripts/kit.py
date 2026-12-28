@@ -572,7 +572,7 @@ def atlas(obs, png_path, name="Palette", gloss=False):
     used = []
     for ob in obs:
         for x in ob.data.materials:
-            if x and not x.get("emit") and not x.get("clear") and x not in used:
+            if x and not x.get("emit") and not x.get("clear") and "hex" in x and x not in used:
                 used.append(x)
     look = lambda x: tuple(round(next(n for n in x.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs[s].default_value, 2) for s in ("Roughness", "Metallic")) if gloss else ()
     key = lambda x: (x["hex"].lower(), *look(x))
@@ -622,7 +622,7 @@ def atlas(obs, png_path, name="Palette", gloss=False):
         me = ob.data
         old = list(me.materials)
         uv = me.uv_layers.get("UVMap") or me.uv_layers.new(name="UVMap")
-        keep = [x for x in old if x and (x.get("emit") or x.get("clear"))]
+        keep = [x for x in old if x and x not in used]
         idx = []
         for p in me.polygons:
             x = old[p.material_index] if old else None

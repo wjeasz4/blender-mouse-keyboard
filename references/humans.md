@@ -27,7 +27,7 @@ Turn the user's words into numbers: "a big bearded man of 40" is `age=40, beard=
 - `h.options()` prints every outfit, shoe, hair, skin, eye and face setting.
 - `seed` gives a different, repeatable face. Try three or four seeds and choose; it is the cheapest way to a face that fits. `face={"nose-hump-incr": .5, "l-cheek-bones-incr": .6}` steers it. A setting starting with `l-` is copied to the right side.
 - Hair is grown lock by lock: `crop`, `messy`, `part`, `slick`, `curly`, `bob`, `long`, plus the very short `buzz`. Beards: `stubble`, `short`, `full`, `moustache`. Prefer these to the ready-made ones in the packs, which look like helmets. The packs are still useful for a ponytail (`ponytail01`), a braid (`braid01`) or an afro (`afro01`). A new haircut is one line in `hair.STYLES`.
-- Fantasy clothes: `outfit="knight"`, `"ranger"` or `"mage"`, see below.
+- Tailored clothes: `outfit="knight"`, `"ranger"`, `"mage"`, `"soldier"`, `"villager"`, `"maid"`, `"king"`, `"ninja"` or `"astronaut"`, see below. Weapons and headgear: `gear.py` in `library.md`.
 - `race` can be a mix: `{"asian": .5, "caucasian": .5}`. `skin` overrides the automatic choice.
 - Adults only, always clothed.
 - Do not copy a real person's face from a photo unless it is the user's own and they ask for it, and then say it will only be a rough resemblance.
@@ -38,7 +38,7 @@ Turn the user's words into numbers: "a big bearded man of 40" is `age=40, beard=
 arm = h.make("Knight", outfit="knight", colors={"cape": "#1f3a6e", "cloth": "#1f3a6e", "trim": "#c0c4cc", "rust": .3}, path="knight")
 ```
 
-`scripts/wardrobe.py` measures the body and builds the outfit around it, so any age, build and gender fits. Colors: `cloth`, `pants`, `metal`, `trim`, `leather`, `cape`; `rust` 0 to 1; `cape=None` leaves the cape out (the hood of ranger and mage uses its color, so give those a cape). A new outfit is a new branch in `dress()` made of the same pieces: `shell` (cloth grown from the skin), `torso`, `limb`, `dome`, `skirt`, `foot`, `cape`, `cord`.
+`scripts/wardrobe.py` measures the body and builds the outfit around it, so any age, build and gender fits. Colors: `cloth`, `pants`, `metal`, `trim`, `leather`, `cape`; `rust` 0 to 1; `cape=None` leaves the cape out (the hood of ranger and mage uses its color, so give those a cape). The six others are in `scripts/outfits.py`; a new outfit is one function there, made of the same pieces: `shell` (cloth grown from the skin), `torso`, `limb`, `dome`, `skirt`, `foot`, `cape`, `cord`.
 
 The cape has three bones. `rig.clip`, `rig.walk` and the ready-made clips call `rig.drape`, which keeps the cloth clear of the legs and the floor. If you key a clip by hand, call `g.drape(arm, action)` at the end. Every fantasy character has a fourth material, `<path>_Armor_baked`, and takes about 50 seconds to build because the armor is baked. Look at a raised knee and at the armpits: that is where cloth pokes through first.
 

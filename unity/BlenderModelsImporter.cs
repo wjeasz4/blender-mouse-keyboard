@@ -156,6 +156,11 @@ public class BlenderModelsImporter : AssetPostprocessor
             bool hair = mat.name.EndsWith("_hair");
             if (hair) CutOut(mat);
             if (mat.name.EndsWith("_glass")) { SeeThrough(mat); continue; }
+            if (!mat.mainTexture)                          // plain colors arrive as linear numbers and would look too dark
+            {
+                var c = mat.color.gamma; mat.color = c;
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+            }
             if (!hair && !mat.name.EndsWith("_baked") || !mat.HasProperty("_MetallicGlossMap")) continue;
             var mask = Mask(mat.name.Substring(0, mat.name.LastIndexOf('_')));
             if (!mask) continue;

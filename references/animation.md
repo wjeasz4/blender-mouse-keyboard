@@ -36,7 +36,19 @@ clips = [g.gait(a, "Walk"), g.gait(a, "Trot", 18, "trot"), g.gait(a, "Run", 14, 
 
 `height` is the shoulder. Legs are `thigh.FL`, `shin.HR` and so on: front or hind, left or right. Build the body along the bones, `fuse`, then `bind_soft`. Clear the pose with `g.rest(a)` before saving, so the review sheet shows the rest pose.
 
-## Ready-made loops
+## Recorded motions: use these first for people
+
+```python
+import motions as mo
+walk = mo.play(arm, "Walk_Loop", "Walk")
+mo.play(arm, "Sword_Regular_Combo", "Combo"); print(mo.names("Sword"))
+```
+
+86 clips made by animators (Quaternius, CC0), fingers included, for every humanoid of this skill: walking, running, sneaking, rolling, swimming, sitting, dancing, talking, sword, bow, pistol, magic, hits and deaths. They look far more natural than keyed clips. `wide=6` to `12` keeps the arms off thick armor. `play` prints `SPEED` for moving clips. Check a clip on the finished character, because long weapons and wide clothes change what touches what. More clips can be read from a `.glb` with the same bone names, see the top of `motions.py`.
+
+## Loops made by formula
+
+For animals, for characters with unusual proportions, and when the gait itself must be designed:
 
 - `g.walk(a)`: planted feet move at constant speed, so they do not slide. The docstring has settings for running, heavy and sneaking gaits.
 - `hold="R"` in `g.walk` keeps the arm with a weapon or staff steady. Without it a sword swings through the body.
@@ -94,3 +106,5 @@ With `unity/BlenderModelsImporter.cs` in any `Editor` folder, files placed in a 
 4. `_mask.png`: turn off sRGB and put it in the material's Metallic slot. `_palette.png`: Filter Mode Point, no compression.
 
 Move the character at the `SPEED` printed by the build.
+
+**Live cape and hair:** `unity/BlendsmithSway.cs` on the character. It takes over the bones `cape*` and `hair_*` after the clip and lets them follow movement, turning and wind (`BlendsmithSway.globalWind`). It keeps the cape off the legs and the floor. A three-bone cape swings as a whole; it does not fold like real cloth. Call `ResetSway()` after a teleport.

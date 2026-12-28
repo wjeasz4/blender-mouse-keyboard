@@ -88,6 +88,9 @@ def _hat(name, m, s):
     return P
 
 
+NAMES = {"village": "Villager", "city": "Citizen", "army": "Trooper", "fantasy": "Adventurer"}
+
+
 def build(theme="village", count=20, seed=1, out=".", clips=("Idle", "Walk", "Run", "Talk")):
     """Stylized crowd. Returns [(armature, mesh)]."""
     import bpy
@@ -98,7 +101,7 @@ def build(theme="village", count=20, seed=1, out=".", clips=("Idle", "Walk", "Ru
     import character
     from mathutils import Matrix
     rng, used, crowd = random.Random(seed), set(), []
-    tag = theme.capitalize()
+    tag = NAMES[theme]
     os.makedirs(out, exist_ok=True)
     for i in range(count):
         s = person(rng, theme, used)
@@ -153,7 +156,7 @@ if __name__ == "__main__" and "bpy" not in sys.modules:
     ap.add_argument("--realistic", action="store_true")
     ap.add_argument("--clips", default="Idle,Walk,Run,Talk")
     a = ap.parse_args()
-    out, tag = os.path.abspath(a.out), a.theme.capitalize()
+    out, tag = os.path.abspath(a.out), NAMES[a.theme]
     os.makedirs(out, exist_ok=True)
     head = f"import sys, random; sys.path.insert(0, {HERE!r})\nimport crowd, kit as k\nk.reset()\n"
 
