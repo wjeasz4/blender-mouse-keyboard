@@ -1,48 +1,90 @@
 # blender-mouse-keyboard
 
-A Claude skill for **3D modeling** and **animation** in Blender, using the mouse and keyboard instead of Python scripts.
+**A Claude skill that makes 3D models and animations in Blender for you, in the background, while you keep using your computer.**
 
-> Status: first version. Not yet tested on a real Blender project.
+You describe what you want. Claude builds it in Blender without opening a window, looks at pictures of the result, fixes what is wrong, and gives you a `.blend` file and an `.fbx` ready for Unity.
 
-## What it does
+![Watchtower made by the skill](docs/tower.jpg)
 
-- Works in the Blender interface: clicks, uses shortcuts and types exact values.
-- Goes step by step: plan, rough shape or key poses, detail, review.
-- Looks at screenshots after every stage, finds problems and fixes them.
-- Prepares the result for Unity (FBX).
+![Walk cycle made by the skill](docs/walk.jpg)
+
+*Both were made with the scripts in [`examples/`](examples).*
+
+## What you can ask for
+
+- "Make a low-poly watchtower for my mobile game."
+- "Make a hero character with walk, run, idle and attack animations."
+- "Here is a picture. Make this chest in the same style."
+- "This model looks crude. Improve it."
+
+## Why use it
+
+- **Your mouse and keyboard stay free.** Blender runs invisibly in the background.
+- **Fast.** On a laptop with an RTX 5060, the tower above takes about 6 seconds to build, check and render. The character with four animations takes about 10. Claude's own thinking and writing time comes on top.
+- **It checks its own work.** Claude looks at the model from several angles after every version and corrects it.
+- **It measures what eyes miss.** Floating pieces, flickering surfaces, inside-out faces, sliding feet and loops that jump are detected automatically.
+- **Game-ready.** One material with a small palette texture, separate animation clips, and the exact movement speed to use so feet do not slide.
 
 ## Requirements
 
-- Blender
-- Claude with computer use
+- [Blender](https://www.blender.org/download/) 5.0 or newer (tested on 5.3, Windows 11)
+- Python 3
+- Claude Code, in the terminal or the desktop app
+
+No Blender add-on or MCP server is needed.
 
 ## Installation
 
-**Claude app:** Zip this folder, including `SKILL.md`, and upload it as a skill.
+**Windows (PowerShell)**
 
-**Claude Code:**
+```powershell
+git clone https://github.com/wjeasz4/blender-mouse-keyboard "$env:USERPROFILE\.claude\skills\blender-mouse-keyboard"
+```
+
+**macOS and Linux**
 
 ```bash
 git clone https://github.com/wjeasz4/blender-mouse-keyboard ~/.claude/skills/blender-mouse-keyboard
 ```
 
-## Example prompts
+Start a new Claude session and ask for a model, or type `/blender-mouse-keyboard` followed by your request.
 
-- "Make a low-poly tower in the style of this image, using mouse and keyboard."
-- "Make a 30 FPS walk cycle for this character."
-- "This animation looks robotic. Fix it."
+To update later, run `git pull` in that folder. If Blender is installed in an unusual place, set the `BLENDER` environment variable to its path.
 
-## Limitations
+## Tips for better results
 
-- Slower than Python scripting.
-- Weak at realistic humans, faces and animals. Editing a ready-made model or motion capture works better for these.
-- Do not touch the mouse or keyboard while the skill is working.
+1. **Give a reference picture.** Nothing improves the result more.
+2. Say the style and where it will be used: "low-poly, for a mobile strategy game".
+3. Say what you do not like about a version. Rebuilding takes seconds.
+
+## What it is not good at
+
+Realistic humans, faces, animals, cloth and free sculpting. For those, adapting a ready-made model or motion capture works better, and the skill will tell you so.
+
+## Try it without Claude
+
+```bash
+python scripts/make.py examples/tower.py --ground
+python scripts/make.py examples/hero.py
+```
+
+The files are written to the current folder.
 
 ## Files
 
-| File | Contents |
+| File | What it is |
 |---|---|
-| `SKILL.md` | Main instructions |
-| `references/modeling.md` | Modeling stages |
-| `references/animation.md` | Animation stages |
-| `references/shortcuts.md` | Blender shortcuts |
+| `SKILL.md` | Main instructions for Claude |
+| `references/` | Guides for modeling, animation and working in an open Blender window |
+| `scripts/kit.py` | Building blocks: beveled parts, roofs, arches, colors, FBX export |
+| `scripts/rig.py` | Character skeleton, walk, run, idle, custom clips, motion checks |
+| `scripts/review.py` | Renders the review pictures |
+| `scripts/check.py` | Finds geometry defects |
+| `scripts/make.py` | Runs everything with one command |
+| `examples/` | Two complete examples |
+
+The name comes from the first version, which worked by clicking through Blender. That mode still exists for when you want to change a scene in an open window.
+
+## Türkçe
+
+Bu skill, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar. Blender arka planda, penceresiz çalışır; bu sırada bilgisayarını kullanmaya devam edebilirsin. Claude her sürümün görüntüsüne bakar, hataları düzeltir ve sana `.blend` ile Unity'ye hazır `.fbx` dosyasını verir. Kurmak için yukarıdaki komutu çalıştır, yeni bir oturum aç ve ne istediğini yaz: "Mobil oyunum için low-poly bir kule yap."

@@ -1,69 +1,54 @@
 # Modeling
 
-Do not stack cubes and cylinders and call it done. Large shapes first, detail later.
+## What separates good from crude
 
-## 1. Plan
+- **Three sizes of shape.** Big forms, medium forms (frames, trims, roof edges), small details (hinges, nails). Crude models have only the first. Aim for roughly 60/30/10 of visual attention.
+- **Nothing is a plain box.** Give each part a taper, bevel, overhang or slight irregularity.
+- **Real thickness.** Doors sit inside frames, roofs overhang walls, planks have gaps.
+- **Parts interlock.** Sink each part 1-3 cm into its neighbour. Faces that merely touch flicker.
+- **Exaggerate for style.** In stylized work make handles thicker, heads larger, roofs steeper than in reality.
+- **Rest areas.** Cluster detail at focal points (door, face, blade) and leave other surfaces calm.
+- **Controlled randomness.** Vary size, angle and shade of repeated pieces by 5-15 % with a fixed seed.
 
-Before starting, briefly write down:
+## Tools in `kit.py`
 
-- Real-world dimensions (meters) and main proportions.
-- A parts list and how each part will be made.
-- A palette of 3-5 colors.
-- The 2-3 features that make the model recognizable.
+`loc` is the centre of the part's base. Rotations are degrees. The front faces -Y.
 
-If there is a reference image, switch to front view and add it with Add > Image > Reference.
-
-## 2. Rough shape
-
-- Add basic shapes with `Shift+A` and type their dimensions in the `N` panel.
-- No detail and no materials yet.
-- Look from the front, side and a three-quarter angle. Is the object recognizable from its silhouette?
-- Show the user. Do not continue if the proportions are wrong.
-
-## 3. Main form
-
-| Object | Method |
+| Need | Call |
 |---|---|
-| Symmetrical | Delete one half, add Mirror with Clipping on |
-| Bottle, vase, round tower | Draw a profile, use the Screw modifier |
-| Cable, pipe, branch | Add a curve, set Bevel Depth |
-| Thin surface | Solidify |
-| Repeating part | Array |
-| Organic | Single mesh, extrude and loop cut, then Subdivision Surface |
-| Hole or cutout | Boolean, then clean up |
+| Block, plank, stone | `box(name, size, loc, rot, m, bevel, taper=0.9)` |
+| Column, wheel, barrel | `cyl(...)`; any turned profile: `lathe(name, [(radius, z), ...])` |
+| Gable, blade, sign, arch | `prism(name, outline_xz, depth)`, with `arch_outline(w, h)` |
+| Door or window surround | `frame(name, outer, inner, depth)`, then put the door inside it |
+| Rope, pipe, branch, limb | `tube(name, points, r, r_end=...)` |
+| Rock, bush, foliage | `blob(name, size, detail, rough, seed)` |
+| Repeat around a circle | `ring(ob, count, radius, start=degrees)` |
+| Copy, mirror, roughen | `copy`, `mirror_x`, `jitter` |
+| Shade variation | `vary(joined_object, [mat1, mat2, mat3])` |
+| Rounded look | `shade(ob, angle)` |
+| Merge | `join(name, parts)` |
 
-Add modifiers from the blue wrench icon in the Properties panel. First apply scale in Object Mode with `Ctrl+A` > Scale, otherwise Bevel and Solidify will be uneven.
+Anything else is ordinary `bpy` and `bmesh`. For cutouts use a Boolean modifier with the EXACT solver and apply it. For organic one-piece shapes use a Skin or Subdivision modifier and apply it.
 
-## 4. Detail
+## Color
 
-- Bevel the edges of hard surfaces (usually 2-3 segments). Use less in very low-poly styles.
-- Concentrate detail at focal points and leave some surfaces plain.
-- Give natural objects small variations in tilt, size and spacing.
-- Give doors, leaves, cloth and roofs real thickness.
-- For smooth surfaces, right-click > Shade Smooth or Shade Auto Smooth.
+- 3-5 main colors plus one accent. Give large surfaces 2-3 close shades.
+- Separate neighbouring parts by brightness, not only hue. Squint at the sheet: do the parts still read?
+- Avoid pure black, pure white and full saturation. Warm lights against cool shadows work well.
+- `atlas()` turns every flat color into one material with a tiny palette texture, which means one draw call in Unity. Skip it if roughness, metal or painted textures matter.
 
-## 5. Materials and light
+## Budgets for mobile games (triangles)
 
-- Use Principled BSDF. Vary Roughness between materials. Metallic is usually 0 or 1.
-- Avoid pure black, pure white and oversaturated colors.
-- Set up a neutral floor and simple lighting for review.
+Small prop 100-1,000. Building 500-3,000. Character 1,500-8,000. A showpiece can go higher. Bevels are the main cost: each beveled box is 44 triangles or more instead of 12. When over budget, remove bevels from small or hidden parts first, then lower `sides`.
 
-## 6. Review
+## Review questions
 
-Look from the front, side, back, top and a three-quarter angle. Also capture a wireframe view.
+- Is it recognizable from the silhouette alone, and at thumbnail size?
+- Do proportions match the reference?
+- Does any side look unfinished? Check back and top.
+- Does it still look like stacked primitives? Where exactly?
+- Is there one clear focal point?
 
-- Do the proportions match the reference?
-- Are any parts floating or intersecting by mistake?
-- Are there dark patches, flipped normals or flickering surfaces?
-- Does it still look like stacked cubes?
-- Were the back and underside forgotten?
+## Realistic materials
 
-## 7. Cleanup and Unity
-
-- In Edit Mode: `A`, `M` > By Distance, then `Shift+N`.
-- Put the origin somewhere sensible (for characters, on the ground between the feet).
-- Give objects and materials clear names.
-- For characters that will move, use at least 3 edge loops around each joint.
-- Check the triangle count with Overlays > Statistics. Rough starting points for mobile: small prop 100-1,000, building 500-3,000, character 1,500-8,000. Stay at the low end if many units are on screen.
-- Unwrap UVs. Procedural materials do not transfer through FBX, so bake them to textures or use flat colors.
-- File > Export > FBX.
+For non-flat styles unwrap with Smart UV Project, build procedural materials and bake them to textures in Cycles, because procedural nodes do not survive FBX export.
