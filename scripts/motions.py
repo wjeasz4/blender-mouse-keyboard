@@ -4,7 +4,7 @@
     mo.play(arm, "Walk_Loop", "Walk");  mo.play(arm, "Sword_Regular_Combo", "Combo")
     mo.names("Sword")                   # what there is
 
-The library is data/motions.npz: 86 clips from Quaternius' Universal Animation Library 1 and 2 (Standard, CC0).
+The library is data/motions.npz: 84 clips from Quaternius' Universal Animation Library 1 and 2 (Standard, CC0).
 Add your own from a .glb that uses the same bone names (Unreal mannequin):
     blender -b --factory-startup --python motions.py -- my_clips.glb my_clips.npz      then play(..., library="my_clips.npz")
 """

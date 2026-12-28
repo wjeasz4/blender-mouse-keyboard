@@ -44,7 +44,7 @@ walk = mo.play(arm, "Walk_Loop", "Walk")
 mo.play(arm, "Sword_Regular_Combo", "Combo"); print(mo.names("Sword"))
 ```
 
-86 clips made by animators (Quaternius, CC0), fingers included, for every humanoid of this skill: walking, running, sneaking, rolling, swimming, sitting, dancing, talking, sword, bow, pistol, magic, hits and deaths. They look far more natural than keyed clips. `wide=6` to `12` keeps the arms off thick armor. `play` prints `SPEED` for moving clips. Check a clip on the finished character, because long weapons and wide clothes change what touches what. More clips can be read from a `.glb` with the same bone names, see the top of `motions.py`.
+84 clips made by animators (Quaternius, CC0), fingers included, for every humanoid of this skill: walking, running, sneaking, rolling, swimming, sitting, dancing, talking, sword, pistol, magic, hits and deaths. They look far more natural than keyed clips. `wide=6` to `12` keeps the arms off thick armor. `play` prints `SPEED` for moving clips. Check a clip on the finished character, because long weapons and wide clothes change what touches what. For bow, two-handed weapons and staff use `combat.moves(arm, "Bow_Aim", "Bow_Shoot", "Heavy_Idle", "Heavy_Strike", "Staff_Cast")`, where the hands are placed exactly. More clips can be read from a `.glb` with the same bone names, see the top of `motions.py`.
 
 ## Loops made by formula
 

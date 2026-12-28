@@ -82,7 +82,7 @@ Capes and long hair react live in Unity. From left to right: standing, running, 
 - **It checks its own work.** Claude looks at the model from several angles after every version and corrects it.
 - **It measures what eyes miss.** Floating pieces, flickering surfaces, inside-out faces, sliding feet and loops that jump are detected automatically.
 - **It can measure against your photo.** Claude puts your picture and the model side by side from the same angle and reads off what is too wide, too low or missing.
-- **Natural motion.** 86 clips made by animators are included and fit every person: walking, sneaking, sword fights, dancing, swimming, sitting and more.
+- **Natural motion.** 84 clips made by animators are included and fit every person: walking, sneaking, sword fights, dancing, swimming, sitting and more.
 - **Game-ready.** One material per model in most cases, separate animation clips, a valid Humanoid avatar for people, and the exact movement speed to use so feet do not slide.
 - **Tested in Unity.** If Unity is installed, Claude can import the result into a throwaway project and look at it there. Your own projects are not touched.
 
@@ -189,7 +189,7 @@ The files are written to the current folder. `party.py` makes the ranger; set th
 | `scripts/beasts.py`, `creatures.py`, `fur.py` | Horse, wolf, bear, eagle, dragon, skeleton, orc, riding and fur |
 | `scripts/vehicles.py` | Car, truck, plane, ship |
 | `scripts/village.py` | Medieval village kit |
-| `scripts/motions.py`, `data/` | 86 recorded motions and the code that fits them to any person |
+| `scripts/motions.py`, `data/` | 84 recorded motions and the code that fits them to any person |
 | `scripts/compare.py` | Compares a model with a photo |
 | `scripts/setup_human.py` | One-time download for realistic people |
 | `scripts/textures.py` | Realistic wood, stone, metal, leather and cloth, baked to textures |
@@ -217,7 +217,7 @@ Blendsmith, Claude'un Blender'da 3D model ve animasyon yapmasını sağlar: bina
 
 **Gerçekçi insanlar:** bir kereye mahsus `python scripts/setup_human.py` komutu gerekir (resmi sitelerden yaklaşık 490 MB indirir; Claude önce sana sorar). Sonra "40 yaşında, sakallı, iri bir adam yap" demen yeter. Karakter giyinik gelir, parmakları ve 52 yüz ifadesi vardır. Unity'de `unity/BlendsmithFace.cs` dosyasını karaktere eklersen göz kırpar, etrafa bakar, gülümser ve ses çalarken ağzını oynatır.
 
-**Zırh ve pelerin:** "Kırmızı pelerinli, zırhlı gerçekçi bir şövalye yap" diyebilirsin. Dokuz kıyafet (şövalye, korucu, büyücü, asker, köylü, hizmetçi, kral, ninja, astronot) her bedene kendi ölçüsünde dikilir, renkleri değişir. Kılıç, balta, yay, asa, kalkan, miğfer ve taç gibi eşyalar ele ve başa oturur. Pelerin her harekette sallanır. Yedi saç modeli ve animatörlerin hazırladığı 86 doğal hareket vardır: yürüme, koşma, sinsice ilerleme, kılıç dövüşü, dans, yüzme, oturma ve daha fazlası. Telefon için "hafif sürüm" istemen yeter.
+**Zırh ve pelerin:** "Kırmızı pelerinli, zırhlı gerçekçi bir şövalye yap" diyebilirsin. Dokuz kıyafet (şövalye, korucu, büyücü, asker, köylü, hizmetçi, kral, ninja, astronot) her bedene kendi ölçüsünde dikilir, renkleri değişir. Kılıç, balta, yay, asa, kalkan, miğfer ve taç gibi eşyalar ele ve başa oturur. Pelerin her harekette sallanır. Yedi saç modeli ve animatörlerin hazırladığı 84 doğal hareket vardır: yürüme, koşma, sinsice ilerleme, kılıç dövüşü, dans, yüzme, oturma ve daha fazlası. Telefon için "hafif sürüm" istemen yeter.
 
 **Hayvanlar ve yaratıklar:** at, kurt, ayı, kartal, ejderha, iskelet ve ork; kürkleri, pulları ve hareketleriyle. "Ata binen bir şövalye yap" diyebilirsin.
 
