@@ -88,6 +88,69 @@ def _pole_angle(arm, upper, lower, pole):
     return -ang if x.cross(want).angle(u.tail_local - u.head_local) < 1 else ang
 
 
+def quadruped(name="Beast", height=0.6, length=0.75, width=0.2, neck=0.3, head=0.25, tail=0.45, foot=0.07):
+    """Four-legged rig: height is the shoulder height, length runs shoulder to hip.
+
+    Legs are front/hind + L/R: "thigh.FL", "shin.FL", "foot.FL", ... with ik_foot.* and ik_knee.*.
+    """
+    H, y0, y1 = height, -length / 2, length / 2
+    data = bpy.data.armatures.new(name)
+    arm = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    def bone(n, a, b, parent=None, deform=True):
+        e = data.edit_bones.new(n)
+        e.head, e.tail, e.use_deform = a, b, deform
+        if parent:
+            e.parent = data.edit_bones[parent]
+    bone("root", (0, 0, 0), (0, H * .2, 0), deform=False)
+    bone("hips", (0, y1, H), (0, y1 * .35, H), "root")
+    bone("spine", (0, y1 * .35, H), (0, y0 * .35, H), "hips")
+    bone("chest", (0, y0 * .35, H), (0, y0, H * 1.02), "spine")
+    n1 = Vector((0, y0 - neck * .6, H * 1.02 + neck * .8))
+    bone("neck", (0, y0, H * 1.02), n1, "chest")
+    bone("head", n1, n1 + Vector((0, -head, -head * .15)), "neck")
+    t0 = Vector((0, y1, H))
+    for i in range(3):
+        t1 = t0 + Vector((0, tail / 3 * .85, -tail / 3 * (.6 - i * .35)))
+        bone(f"tail{i + 1}", t0, t1, f"tail{i}" if i else "hips")
+        t0 = t1
+    an = foot * .7
+    for k, y, par, bend in (("F", y0 * .92, "chest", -1), ("H", y1 * .92, "hips", 1)):
+        for s, sg in SIDES:
+            x = width / 2 * sg
+            kz = an + (H * .95 - an) * .47
+            top, knee, ank = (x, y, H * .95), (x, y + bend * H * .05, kz), (x, y, an)
+            toe = (x, y - foot, foot * .15)
+            bone(f"thigh.{k}{s}", top, knee, par)
+            bone(f"shin.{k}{s}", knee, ank, f"thigh.{k}{s}")
+            bone(f"foot.{k}{s}", ank, toe, f"shin.{k}{s}")
+            bone(f"ik_foot.{k}{s}", ank, toe, "root", deform=False)
+            bone(f"ik_knee.{k}{s}", (x, y + bend * H, kz), (x, y + bend * H * 1.1, kz), "root", deform=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for pb in arm.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+    for k in ("FL", "FR", "HL", "HR"):
+        c = arm.pose.bones[f"shin.{k}"].constraints.new("IK")
+        c.target, c.subtarget, c.chain_count = arm, f"ik_foot.{k}", 2
+        c.pole_target, c.pole_subtarget = arm, f"ik_knee.{k}"
+        c.pole_angle = _pole_angle(arm, f"thigh.{k}", f"shin.{k}", f"ik_knee.{k}")
+        c = arm.pose.bones[f"foot.{k}"].constraints.new("COPY_ROTATION")
+        c.target, c.subtarget = arm, f"ik_foot.{k}"
+    return arm
+
+
+def rest(arm):
+    """Back to the rest pose, for example before k.save() so the review sheet shows it."""
+    if arm.animation_data:
+        arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    bpy.context.view_layer.update()
+
+
 def at(arm, bone, t=0.0):
     """World position on a rest bone (0 = head, 1 = tail). Build body parts from these."""
     b = arm.data.bones[bone]
@@ -119,6 +182,51 @@ def _parent(arm, body):
     body.parent = arm
     body.modifiers.new("Armature", "ARMATURE").object = arm
     return body
+
+
+def _seg(p, a, b):
+    d = b - a
+    t = max(0, min(1, (p - a).dot(d) / max(d.length_squared, 1e-12)))
+    return (p - (a + d * t)).length
+
+
+def bind_soft(arm, parts, name="Body", sharp=7, soften=0):
+    """parts = [(object, "head"), (object, ["upper_arm.L", "forearm.L"]), ...].
+
+    One bone: rigid. Several bones: smooth bending between exactly those bones, so sleeves bend
+    at the elbow without gaps and the left leg never pulls the right one. Best for characters.
+    soften: rounds of blending between neighbours; use about 10 for one fused animal skin.
+    """
+    bpy.context.view_layer.update()
+    B = arm.data.bones
+    weights, order = [], []
+    for ob, bones in parts:
+        bones = [bones] if isinstance(bones, str) else list(bones)
+        rows = []
+        for v in ob.data.vertices:
+            p = ob.matrix_world @ v.co
+            w = [1 / (_seg(p, B[b].head_local, B[b].tail_local) + 1e-3) ** sharp for b in bones]
+            s = sum(w)
+            rows.append([x / s for x in w])
+        if soften and len(bones) > 1:
+            near = [[] for _ in rows]
+            for e in ob.data.edges:
+                i, j = e.vertices
+                near[i].append(j)
+                near[j].append(i)
+            for _ in range(soften):
+                rows = [[.5 * x + .5 * sum(rows[j][k] for j in n) / len(n) for k, x in enumerate(r)] if n else r for r, n in zip(rows, near)]
+        for w in rows:
+            s = sum(w)
+            w = sorted(((x / s, b) for x, b in zip(w, bones) if x / s > 0.02), reverse=True)[:4]
+            s = sum(x for x, _ in w)
+            weights.append([(b, x / s) for x, b in w])
+        order.append(ob)
+    body = kit.join(name, order)
+    for i, ws in enumerate(weights):
+        for b, x in ws:
+            (body.vertex_groups.get(b) or body.vertex_groups.new(name=b)).add([i], x, "REPLACE")
+    return _parent(arm, body)
 
 
 def bind_auto(arm, body):
@@ -155,7 +263,7 @@ def mirror(pose):
     out = {}
     for k, (x, y, z) in pose.items():
         b, _, loc = k.partition("@")
-        b = b[:-1] + {"L": "R", "R": "L"}[b[-1]] if b[-2:] in (".L", ".R") else b
+        b = b[:-1] + {"L": "R", "R": "L"}[b[-1]] if "." in b and b[-1] in "LR" else b
         out[b + ("@loc" if loc else "")] = (-x, y, z) if loc else (x, -y, -z)
     return out
 
@@ -215,8 +323,8 @@ def clip(arm, name, poses, loop=False, delay=None):
     """
     act = _start(arm, name)
     used = {k for p in poses.values() for k in p}
-    used |= {b.name for b in arm.pose.bones} | {"hips@loc", "ik_foot.L@loc", "ik_foot.R@loc"} & \
-        ({b.name + "@loc" for b in arm.pose.bones})
+    used |= {b.name for b in arm.pose.bones} | \
+        {b.name + "@loc" for b in arm.pose.bones if b.name == "hips" or b.name.startswith("ik_foot.")}
     frames = sorted(poses)
     first, last = frames[0], frames[-1]
     for f in frames:
@@ -241,22 +349,36 @@ def clip(arm, name, poses, loop=False, delay=None):
     return _finish(arm, act, last, loop)
 
 
+def _roll(v, deg):
+    """How far the ankle moves when the foot (vector v, ankle to toe) pitches while the toe stays put."""
+    a = math.radians(deg)
+    return v.y - (v.y * math.cos(a) - v.z * math.sin(a)), v.z - (v.y * math.sin(a) + v.z * math.cos(a))
+
+
+def _swing(t, stride, stance):
+    """Path of a lifted foot. It leaves and meets the ground at ground speed, so nothing slips."""
+    v = stride * (1 - stance) / stance
+    return stride / 2 * (4 * t ** 3 - 6 * t * t + 1) + v * (2 * t ** 3 - 3 * t * t + t)
+
+
 def _smooth(t):
     return t * t * (3 - 2 * t)
 
 
 def walk(arm, name="Walk", frames=32, stride=None, stance=0.6, lift=0.07, bob=None, lean=4,
-         arm_swing=26, elbow=18, hip_turn=6, chest_turn=8, sway=0.012, foot_gap=1.0):
+         arm_swing=26, elbow=18, hip_turn=6, chest_turn=8, sway=0.012, foot_gap=1.0, hold=""):
     """In-place locomotion loop. Planted feet move at a constant speed, so they cannot slide.
 
     Distances are fractions of the rig height except stride (meters). frames is one full cycle.
     Run: frames=20, stance=0.36, lift=0.16, lean=12, arm_swing=45, elbow=80.
     Heavy: frames=44, lean=9, sway=0.03, foot_gap=1.4. Sneak: lift=0.1, lean=20.
+    hold="R" keeps that arm steady because it carries a weapon, staff or shield ("LR" for both).
     """
     b = arm.data.bones
     H = b["head"].tail_local.z
     L = b["thigh.L"].length + b["shin.L"].length
-    fl = abs(b["foot.L"].tail_local.y - b["foot.L"].head_local.y)
+    fv = b["foot.L"].tail_local - b["foot.L"].head_local
+    fl = abs(fv.y)
     stride = stride or L * (0.75 if stance > 0.5 else 0.8)  # ground covered by one planted foot
     act = _start(arm, name)
     run = stance < 0.5
@@ -278,12 +400,12 @@ def walk(arm, name="Walk", frames=32, stride=None, stance=0.6, lift=0.07, bob=No
             z = 0
         else:
             t = (p - stance) / (1 - stance)
-            y = stride / 2 - stride * _smooth(t)
+            y = _swing(t, stride, stance)
             z = lift * H * math.sin(math.pi * t) ** 1.2
-            pitch = 32 * (1 - t) ** 1.5 * (1.4 if run else 1) - (0 if run else 18) * t ** 3
+            pitch = 32 * (1 - t) ** 1.5 + (25 * math.sin(math.pi * t) * (1 - t) if run else -18 * t ** 3)
         if pitch > 0:   # roll over the toe
-            z += fl * math.sin(math.radians(pitch))
-            y -= fl * (1 - math.cos(math.radians(pitch)))
+            dy, dz = _roll(fv, pitch)
+            y, z = y + dy, z + dz
         else:           # rest on the heel
             z += fl * 0.25 * math.sin(math.radians(-pitch))
         return y, z, pitch
@@ -302,7 +424,7 @@ def walk(arm, name="Walk", frames=32, stride=None, stance=0.6, lift=0.07, bob=No
         # Walk is lowest just after contact; a run is lowest at mid-stance.
         up = -math.cos(4 * math.pi * (p - (stance / 2 if run else 0.07)))
         c, late = wave(p), wave(p, 1.5)
-        _key(arm, round(1 + p * frames), {
+        pose = {
             "hips@loc": (sway * H * math.sin(2 * math.pi * p), 0, -drop + up * bob * H),
             "hips": (lean * 0.4, 2.5 * math.sin(2 * math.pi * p), -hip_turn * c),
             "spine": (lean * 0.3, -1.5 * math.sin(2 * math.pi * p), hip_turn * 0.6 * c),
@@ -312,10 +434,62 @@ def walk(arm, name="Walk", frames=32, stride=None, stance=0.6, lift=0.07, bob=No
             "upper_arm.L": (arm_swing * late, 0, 0), "upper_arm.R": (-arm_swing * late, 0, 0),
             "forearm.L": (-elbow + elbow * 0.6 * wave(p, 3), 0, 0),
             "forearm.R": (-elbow - elbow * 0.6 * wave(p, 3), 0, 0),
-            "hand.L": (6 * wave(p, 5), 0, 0), "hand.R": (-6 * wave(p, 5), 0, 0)})
+            "hand.L": (6 * wave(p, 5), 0, 0), "hand.R": (-6 * wave(p, 5), 0, 0)}
+        for s in hold:
+            k = 1 if s == "L" else -1
+            pose[f"upper_arm.{s}"] = (5 * k * late - lean * .6, 0, 0)
+            pose[f"forearm.{s}"] = (-6 + 2 * k * wave(p, 3), 0, 0)
+            pose[f"hand.{s}"] = (6 - 3 * k * late, 0, 0)
+        _key(arm, round(1 + p * frames), pose)
     _finish(arm, act, frames + 1, True)
     fps = bpy.context.scene.render.fps
     print(f"SPEED {name}: move the character at {stride / (stance * frames / fps):.2f} m/s in the game")
+    return act
+
+
+def gait(arm, name="Walk", frames=30, kind="walk", stride=None, lift=0.14, bob=0.012, sway=4, head_nod=5, tail_wag=12):
+    """Four-legged loop for quadruped(). kind: "walk", "trot" or "gallop"."""
+    phases, stance = {"walk": ({"HL": 0, "FL": .25, "HR": .5, "FR": .75}, .64),
+                      "trot": ({"HL": 0, "FR": 0, "HR": .5, "FL": .5}, .46),
+                      "gallop": ({"HL": 0, "HR": .1, "FL": .45, "FR": .55}, .32)}[kind]
+    B = arm.data.bones
+    H = B["hips"].head_local.z
+    L = B["thigh.HL"].length + B["shin.HL"].length
+    stride = stride or L * {"walk": .55, "trot": .7, "gallop": .85}[kind]
+    act = _start(arm, name)
+    reach = B["thigh.HL"].head_local.z - B["ik_foot.HL"].head_local.z
+    drop = max(0.0, reach - math.sqrt(max(L ** 2 - (stride / 2) ** 2, (.5 * L) ** 2))) * 1.05 + (bob + .012) * H
+    pitch_body = 7 if kind == "gallop" else 0
+    if kind == "gallop":
+        drop += abs(B["hips"].head_local.y) * math.sin(math.radians(pitch_body)) * .6
+    for i in range(frames + 1):
+        for k, ph in phases.items():
+            p = (i / frames + ph) % 1
+            if p < stance:
+                t = p / stance
+                y, z, a = -stride / 2 + stride * t, 0, 25 * _smooth(max(0, (t - .75) / .25))
+            else:
+                t = (p - stance) / (1 - stance)
+                y = _swing(t, stride, stance)
+                z = lift * H * math.sin(math.pi * t)
+                a = 25 * (1 - t) + 30 * math.sin(math.pi * t)
+            fv = B[f"foot.{k}"].tail_local - B[f"foot.{k}"].head_local
+            dy, dz = _roll(fv, a)
+            y, z = y + dy, z + dz
+            _key(arm, i + 1, {f"ik_foot.{k}@loc": (0, y, z), f"ik_foot.{k}": (a, 0, 0)})
+    n = 16 if kind == "gallop" else 8
+    for i in range(n + 1):
+        t = 2 * math.pi * i / n
+        s, c, s2 = math.sin(t), math.cos(t), math.cos(2 * t)
+        g = pitch_body * math.sin(t + .6)
+        _key(arm, round(1 + frames * i / n), {
+            "hips@loc": (.01 * H * s, 0, -drop + bob * H * (s if kind == "gallop" else s2)),
+            "hips": (g, 0, sway * .5 * c), "spine": (-g * .8, 0, -sway * c), "chest": (-g * .4, 0, 0),
+            "neck": (head_nod * .5 * s2 - g * .3, 0, sway * .3 * c), "head": (-head_nod * .4 * s2 + g * .3, 0, sway * .2 * c),
+            "tail1": (4 * s2, 0, tail_wag * .5 * s), "tail2": (4 * s2, 0, tail_wag * math.sin(t - .7)),
+            "tail3": (4 * s2, 0, tail_wag * 1.3 * math.sin(t - 1.4))})
+    _finish(arm, act, frames + 1, True)
+    print(f"SPEED {name}: move the character at {stride / (stance * frames / bpy.context.scene.render.fps):.2f} m/s in the game")
     return act
 
 
@@ -355,10 +529,8 @@ def check(arm, act, planted=None):
         gap = max((rec[0][n].translation - rec[-1][n].translation).length for n in deform)
         if gap > 0.002 * H:
             warn.append(f"loop jumps {gap * 100:.1f} cm at the end")
-    for s, _ in SIDES:
-        n = f"foot.{s}"
-        if n not in deform:
-            continue
+    for n in [n for n in deform if n.startswith("foot.")]:
+        s = n[5:]
         ln = arm.data.bones[n].length
         toe = [r[n] @ Vector((0, ln, 0)) for r in rec]
         ground = arm.data.bones[n].tail_local.z

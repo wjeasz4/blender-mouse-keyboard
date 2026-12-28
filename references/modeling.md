@@ -24,11 +24,17 @@
 | Rock, bush, foliage | `blob(name, size, detail, rough, seed)` |
 | Repeat around a circle | `ring(ob, count, radius, start=degrees)` |
 | Copy, mirror, roughen | `copy`, `mirror_x`, `jitter` |
+| Arm, tail, neck, horn, hair lock, root | `limb(name, [(x, y, z, radius), ...], m, flat=.5)` |
+| Head, torso, boot, skirt, vase | `loft(name, [(x, y, z, half_w, half_d), ...], m, power=2.4, hollow=.01)` |
+| Eye, rivet, knob, paw | `ball(name, size, loc)`; here `loc` is the centre |
+| Tree crown, bush | `foliage(name, size, loc, [dark, mid, light])` |
+| One continuous skin | `fuse(name, parts, voxel, smooth, tris)` |
+| Painted light on rocks and leaves | `shade_top(ob, [dark, mid, light])` |
 | Shade variation | `vary(joined_object, [mat1, mat2, mat3])` |
 | Rounded look | `shade(ob, angle)` |
 | Merge | `join(name, parts)` |
 
-Anything else is ordinary `bpy` and `bmesh`. For cutouts use a Boolean modifier with the EXACT solver and apply it. For organic one-piece shapes use a Skin or Subdivision modifier and apply it.
+Anything else is ordinary `bpy` and `bmesh`. For cutouts use a Boolean modifier with the EXACT solver and apply it. For organic one-piece shapes use `fuse`.
 
 ## Color
 
@@ -49,6 +55,27 @@ Small prop 100-1,000. Building 500-3,000. Character 1,500-8,000. A showpiece can
 - Does it still look like stacked primitives? Where exactly?
 - Is there one clear focal point?
 
+## Organic shapes
+
+Build the animal, creature or trunk from overlapping `limb` and `ball` parts, give each its color, then `fuse` them. The parts flow into each other and color borders become clean curves.
+
+- `voxel` is the detail size: about 1/50 of the body length. Thin parts must be at least 3 voxels thick or they vanish.
+- Keep eyes, nose, ears and horns separate so they stay crisp, and add them after fusing.
+- Look at the clay view: muscles and joints should read as soft changes in thickness, not as sausages.
+
 ## Realistic materials
 
-For non-flat styles unwrap with Smart UV Project, build procedural materials and bake them to textures in Cycles, because procedural nodes do not survive FBX export.
+```python
+import textures as x
+oak, iron = x.wood("oak", "#8a5c36"), x.metal("iron", "#70737a", rust=.45)
+...                                       # build parts with these materials
+o = x.bake("Chest", parts, "chest", size=2048)     # replaces join and atlas
+k.save("chest.blend"); k.export_fbx("chest.fbx")
+```
+
+Also `stone(moss=)`, `leather` and `cloth`. `bake` unwraps the model and writes color, normal and mask maps, because Blender's procedural materials do not survive export. The mask holds metallic in R and smoothness in A, as Unity's Standard and URP Lit shaders expect.
+
+- Edge wear and dirt follow the geometry, so give parts real bevels with `segs=2`, `shade` them, and build real gaps between planks.
+- Put a dark lining behind gaps, or daylight shows through.
+- Size: 512 for a small prop, 1024 normally, 2048 for something seen close up. Baking 2048 takes about 15 seconds on a recent graphics card and much longer without one.
+- For a whole tiling floor or terrain use a ready-made texture instead.

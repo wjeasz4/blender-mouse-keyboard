@@ -1,6 +1,6 @@
 ---
-name: blender-mouse-keyboard
-description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC. Use for any request to make or fix a 3D model, low-poly or game asset, character, building, prop, weapon, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
+name: blendsmith
+description: "Creates, improves and animates 3D models in Blender, fast and in the background, while the user keeps using the PC, and can test them in Unity. Use for any request to make or fix a 3D model, low-poly or game asset, character, animal, tree, building, prop, weapon, realistic or textured material, rig, walk or run cycle, attack, idle or Unity FBX, and when a result looks crude, blocky or robotic, even if Blender is not named. Can also operate an open Blender window with mouse and keyboard when the user asks for that."
 ---
 
 # Blender: models and animation, built in the background
@@ -19,7 +19,16 @@ Reply in the user's language, in plain words.
 | Rig or animation | also `references/animation.md` |
 | User wants work done in their open Blender window | `references/interface.md` |
 
-`examples/tower.py` and `examples/hero.py` are complete, tested build scripts. Read the closer one before writing the first script; copy its structure, not its design.
+Complete, tested build scripts. Read the closest one before writing the first script; copy its structure, not its design.
+
+| Example | Shows |
+|---|---|
+| `examples/tower.py` | Building from many parts, one palette texture |
+| `examples/party.py` | Three finished characters from `character.make`: ranger, knight, wizard |
+| `examples/hero.py` | Blocky character from rigid parts, custom attack clip |
+| `examples/fox.py` | Animal: parts fused into one skin, four-legged rig, walk, trot, gallop |
+| `examples/nature.py` | Trees, fir, bush, rocks |
+| `examples/chest.py` | Realistic wood and metal baked to color, normal and mask maps |
 
 ## Workflow
 
@@ -39,6 +48,8 @@ python <skill>/scripts/make.py build_tower.py --ground --max-tris 5000
 
 This builds, then checks and renders in parallel. It prints problems as `WARN` lines and writes `<name>_review.png` (3/4, front, side, back, rear 3/4, top, clay, silhouette) and one sheet per animation clip. It finds Blender by itself, or uses the `BLENDER` environment variable. Without Python, run the same steps with `blender -b --factory-startup --python build_tower.py`, then `scripts/check.py` and `scripts/review.py` as described at the top of each file.
 
+Run at most two builds at the same time. Each one starts several Blender processes, and more than that fills the graphics memory and stalls the whole PC.
+
 To be quick: `--views hero,front` during blockout, `--clips Walk` when only one clip changed, and `review.py --focus OBJECT` for a close look at one part.
 
 A build script starts and ends like this:
@@ -54,6 +65,16 @@ k.atlas([body], "tower_palette.png")
 k.export_fbx("tower.fbx")
 ```
 
+## Testing in Unity
+
+When the model is for Unity and Unity is installed, finish with:
+
+```bash
+python <skill>/scripts/unity_check.py hero.fbx [--urp]
+```
+
+It imports the FBX into a small throwaway project in the temp folder, never the user's own project, and writes `hero_unity.png`. Look at it, and read the lines: size, textures, avatar, loops, and the planted foot speed, which must match the `SPEED` from the build. Use `--urp` if the user's project uses URP. Each of the two projects takes 2 to 4 minutes the first time and well under a minute later, so run it in the background and only when the model is otherwise finished.
+
 ## Reading the results
 
 - `WARN` lines are measured facts: floating or inside-out pieces, flickering faces, sliding feet, loop gaps. Fix every one, or tell the user why it stays.
@@ -67,9 +88,11 @@ Never overwrite the user's .blend. Load it in a script with `bpy.ops.wm.open_mai
 
 ## Limits
 
-- Strong at: buildings, props, weapons, vehicles, environments, stylized and low-poly characters, mechanical and stylized motion.
-- Weak at: realistic humans, faces, animals, cloth and free sculpting. Say so at the start and suggest adapting a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
+- Strong at: buildings, props, weapons, vehicles, environments, stylized characters and animals, trees and rocks, textured hard-surface props, mechanical and stylized motion.
+- Weak at: realistic humans and faces, fur, simulated cloth, lip sync, and acting that needs motion capture. Say so at the start and suggest adapting a ready-made model or motion capture. Check its license; the user handles accounts, payments and downloads.
 
 ## Delivery
 
 State the file locations, triangle count, size, clip names and movement speeds, and the flaws that remain. Offer to open the .blend in Blender.
+
+For Unity, tell the user to copy the FBX **together with** the files of the same name beside it (`_palette.png`, or `_color`, `_normal` and `_mask.png`, and `_clips.txt`) into a folder called `BlenderModels`, and offer `unity/BlenderModelsImporter.cs` for an `Editor` folder: it sets up the rig, loops and textures automatically. Without it they have to do the steps in `references/animation.md` by hand. Ask before changing anything in their project.

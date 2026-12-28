@@ -1,6 +1,19 @@
 # Rigging and animation
 
-## Character
+## Finished characters
+
+```python
+import character as c
+arm, body = c.make("Ranger", height=1.68, head=.2, build="slim", skin="#dba07c", eyes="#4f8a4c",
+                   hair=("ponytail", "#8f4a26"), outfit="tunic", colors=dict(top="#4f7d4a", cape="#35563c"),
+                   face=dict(smile=.03, brow_angle=-5), extra=my_props)
+```
+
+This gives a face, hair, fingers, layered clothes and skin that bends at the joints. `make`'s docstring lists every option. It is a starting point: use `extra=function(arm, P)` to add hats, weapons and bags by appending `(object, bone)` to `P`, and change proportions, colors and props until the character is recognizably the one that was asked for. Pass `hat=True` when something covers the hair.
+
+`head` is the head's share of the height: .14 realistic, .2 stylized, .32 chibi.
+
+## Your own character
 
 ```python
 a = g.humanoid("Hero", height=1.6, leg=.42, head=.24)   # chibi: leg=.36, head=.33
@@ -8,13 +21,25 @@ p = g.at(a, "forearm.L", 0.5)                           # world position, to pla
 body = g.bind_parts(a, {"head": [skull, hair], "forearm.L": [...], ...})
 ```
 
-Build body parts around the bones using `g.at`, then `bind_parts`. Each part follows one bone, so joints never collapse; overlap parts at joints. For one continuous mesh use `bind_auto` and look closely at bent elbows, knees and shoulders.
+Build body parts around the bones using `g.at`, then `bind_parts`. Each part follows one bone, so joints never collapse; overlap parts at joints. Best for blocky, toy, robot and armored figures.
+
+`bind_soft(a, [(skull, "head"), (sleeve, ["upper_arm.L", "forearm.L"]), ...])` lets a part bend smoothly between the bones you name, and only those. Best for sleeves, trousers, skirts and capes. For one fused skin pass all deforming bones and `soften=14`. `bind_auto` is the fallback.
 
 `ik_foot.L/R` control the feet and `ik_knee.L/R` the knee direction. They are not exported; the exporter bakes the result.
+
+## Animals
+
+```python
+a = g.quadruped("Fox", height=.40, length=.46, width=.13, neck=.17, head=.2, tail=.48)
+clips = [g.gait(a, "Walk"), g.gait(a, "Trot", 18, "trot"), g.gait(a, "Run", 14, "gallop")]
+```
+
+`height` is the shoulder. Legs are `thigh.FL`, `shin.HR` and so on: front or hind, left or right. Build the body along the bones, `fuse`, then `bind_soft`. Clear the pose with `g.rest(a)` before saving, so the review sheet shows the rest pose.
 
 ## Ready-made loops
 
 - `g.walk(a)`: planted feet move at constant speed, so they do not slide. The docstring has settings for running, heavy and sneaking gaits.
+- `hold="R"` in `g.walk` keeps the arm with a weapon or staff steady. Without it a sword swings through the body.
 - `g.idle(a)`: breathing and weight shift.
 - They print `SPEED`: the game must move the character at exactly that speed, or the feet will slide in game. Pass it on to the user.
 
@@ -60,4 +85,11 @@ Stills cannot show rhythm. Tell the user to play the clip once in Blender or Uni
 
 ## Unity
 
-Clips are exported as separate takes. In the import settings choose Rig > Humanoid and turn on Loop Time for loops.
+With `unity/BlenderModelsImporter.cs` in any `Editor` folder, files placed in a folder called `BlenderModels` are set up automatically. By hand, for a character:
+
+1. Copy the FBX and its texture files into the project together. The FBX alone is white.
+2. Rig tab: Animation Type Humanoid for people, Generic for animals.
+3. Animation tab: Loop Time on for loops. For Root Transform Rotation and Position turn on Bake Into Pose and set Based Upon to Original. Otherwise feet slide during attacks. Delete the `0_Rest` clip, which only sets the default pose.
+4. `_mask.png`: turn off sRGB and put it in the material's Metallic slot. `_palette.png`: Filter Mode Point, no compression.
+
+Move the character at the `SPEED` printed by the build.

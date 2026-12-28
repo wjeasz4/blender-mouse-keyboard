@@ -1,0 +1,158 @@
+// Runs inside a throwaway Unity project. Started by unity_check.py.
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+public static class UnityCheck
+{
+    const int S = 420;
+    static Camera cam;
+    static Dictionary<Transform, Quaternion> rest;
+    static readonly List<Texture2D> tiles = new List<Texture2D>();
+
+    static void Say(string s) { Debug.Log("UC " + s); }
+
+    public static void Run()
+    {
+        try { Go(); EditorApplication.Exit(0); }
+        catch (System.Exception e) { Say("ERROR " + e); EditorApplication.Exit(1); }
+    }
+
+    static void Go()
+    {
+        string outDir = File.ReadAllText("out.txt").Trim();
+        Say("UNITY " + Application.unityVersion);
+        System.Type.GetType("UrpSetup")?.GetMethod("Go").Invoke(null, null);
+        Setup();
+        foreach (string path in AssetDatabase.FindAssets("t:Model", new[] { "Assets/BlenderModels" })
+                     .Select(AssetDatabase.GUIDToAssetPath).Distinct())
+        {
+            tiles.Clear();
+            Check(path);
+            Save(Path.Combine(outDir, Path.GetFileNameWithoutExtension(path) + "_unity.png"));
+        }
+    }
+
+    static void Check(string path)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        var imp = (ModelImporter)AssetImporter.GetAtPath(path);
+        var clips = imp.clipAnimations;
+
+        var go = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        var rs = go.GetComponentsInChildren<Renderer>();
+        Bounds b = rs[0].bounds;
+        foreach (var r in rs) b.Encapsulate(r.bounds);
+        foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>()) { r.forceMatrixRecalculationPerRender = true; r.updateWhenOffscreen = true; }
+        int tris = go.GetComponentsInChildren<MeshFilter>().Sum(m => m.sharedMesh.triangles.Length / 3)
+                 + go.GetComponentsInChildren<SkinnedMeshRenderer>().Sum(m => m.sharedMesh.triangles.Length / 3);
+        var mats = rs.SelectMany(r => r.sharedMaterials).Distinct().ToArray();
+        Say($"MODEL {name} size={b.size.x:F2}x{b.size.y:F2}x{b.size.z:F2} m (width, height, depth) base={b.min.y:F2} tris={tris} renderers={rs.Length} materials={mats.Length}");
+        foreach (var t in go.GetComponentsInChildren<Transform>())
+            if ((t == go.transform || t.GetComponent<MeshRenderer>()) &&
+                ((t.localScale - Vector3.one).magnitude > .001f || Quaternion.Angle(t.localRotation, Quaternion.identity) > .1f))
+                Say($"WARN {name}: {t.name} has rotation {t.localEulerAngles} scale {t.localScale}");
+        foreach (var m in mats)
+        {
+            if (m == null) { Say($"WARN {name}: missing material"); continue; }
+            Say($"MATERIAL {m.name} shader={m.shader.name} texture={(m.mainTexture ? m.mainTexture.name : "none")} normal={(m.HasProperty("_BumpMap") && m.GetTexture("_BumpMap") ? "yes" : "no")} mask={(m.HasProperty("_MetallicGlossMap") && m.GetTexture("_MetallicGlossMap") ? "yes" : "no")} emission={m.IsKeywordEnabled("_EMISSION")}");
+        }
+        // In Unity a correct model faces +Z, so this camera sees its front.
+        Shoot(b, new Vector3(.75f, .5f, 1));
+        Shoot(b, new Vector3(0, 0, 1));
+        Shoot(b, new Vector3(1, 0, 0));
+        Shoot(b, new Vector3(-.75f, .5f, -1));
+
+        var an = go.GetComponent<Animator>();
+        if (clips.Length > 0)
+        {
+            bool ok = an && an.avatar && an.avatar.isValid;
+            Say((ok ? "" : "WARN ") + $"AVATAR {name} valid={ok} human={(ok && an.avatar.isHuman)}");
+        }
+        rest = go.GetComponentsInChildren<Transform>().ToDictionary(x => x, x => x.localRotation);
+        foreach (var clip in AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__")))
+        {
+            Say($"CLIP {clip.name} {clip.length:F2}s loop={clip.isLooping}");
+            Feet(go, clip);
+            for (int i = 0; i < 4; i++)
+            {
+                Sample(go, clip, clip.length * i / 4f);
+                Bounds bb = b; bb.Expand(b.size.y * .25f);
+                Shoot(bb, new Vector3(1, .12f, .35f));
+            }
+        }
+        Object.DestroyImmediate(go);
+    }
+
+    // Speed of the planted foot. It should equal the SPEED printed by the build script.
+    static void Rest() { AnimationMode.StopAnimationMode(); foreach (var k in rest) k.Key.localRotation = k.Value; }
+
+    static void Feet(GameObject go, AnimationClip clip)
+    {
+        foreach (string side in new[] { "L", "R" })
+        {
+            var foot = go.GetComponentsInChildren<Transform>().FirstOrDefault(x => x.name == "foot." + side);
+            if (!foot) return;
+            Rest();
+            Vector3 toe = foot.InverseTransformPoint(foot.position + new Vector3(0, -foot.position.y, foot.position.y * 1.3f));
+            const int n = 120;
+            var p = new Vector3[n + 1];
+            for (int i = 0; i <= n; i++) { Sample(go, clip, clip.length * i / n * .9999f); p[i] = foot.TransformPoint(toe); }
+            float low = p.Min(v => v.y), h = p.Max(v => v.y) - low, dt = clip.length / n;
+            var v = new List<float>();
+            for (int i = 0; i < n; i++)
+                if (Mathf.Max(p[i].y, p[i + 1].y) < low + Mathf.Max(.004f, h * .04f)) v.Add((p[i + 1].z - p[i].z) / dt);
+            if (v.Count > 3)
+                Say($"FOOT {clip.name} {side}: planted speed {-v.Average():F2} m/s, varies {v.Max() - v.Min():F2}, lowest toe {low:F3} m");
+        }
+    }
+
+    static void Sample(GameObject go, AnimationClip clip, float t)
+    {
+        AnimationMode.StartAnimationMode();
+        AnimationMode.BeginSampling();
+        AnimationMode.SampleAnimationClip(go, clip, t);
+        AnimationMode.EndSampling();
+        go.transform.position = Vector3.zero;
+    }
+
+    static void Setup()
+    {
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(.36f, .39f, .46f);
+        QualitySettings.shadowDistance = 200;
+        var l = new GameObject("Sun").AddComponent<Light>();
+        l.type = LightType.Directional; l.intensity = .85f; l.color = new Color(1, .95f, .86f); l.shadows = LightShadows.Soft;
+        l.transform.rotation = Quaternion.Euler(45, 215, 0);
+        var f = GameObject.CreatePrimitive(PrimitiveType.Plane);
+        f.transform.localScale = Vector3.one * 50;
+        f.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find(UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline ? "Universal Render Pipeline/Lit" : "Standard")) { color = new Color(.5f, .52f, .55f) };
+        cam = new GameObject("Cam").AddComponent<Camera>();
+        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(.5f, .55f, .62f); cam.fieldOfView = 25; cam.farClipPlane = 1000;
+    }
+
+    static void Shoot(Bounds b, Vector3 dir)
+    {
+        float d = b.extents.magnitude / Mathf.Sin(cam.fieldOfView * .5f * Mathf.Deg2Rad) * .92f;
+        cam.transform.position = b.center + dir.normalized * d;
+        cam.transform.LookAt(b.center);
+        var rt = RenderTexture.GetTemporary(S, S, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 4);
+        cam.targetTexture = rt; cam.Render(); RenderTexture.active = rt;
+        var t = new Texture2D(S, S, TextureFormat.RGB24, false);
+        t.ReadPixels(new Rect(0, 0, S, S), 0, 0); t.Apply();
+        RenderTexture.active = null; cam.targetTexture = null; RenderTexture.ReleaseTemporary(rt);
+        tiles.Add(t);
+    }
+
+    static void Save(string file)
+    {
+        int cols = 4, rows = Mathf.CeilToInt(tiles.Count / (float)cols);
+        var o = new Texture2D(cols * S, rows * S, TextureFormat.RGB24, false);
+        for (int i = 0; i < tiles.Count; i++)
+            o.SetPixels(i % cols * S, (rows - 1 - i / cols) * S, S, S, tiles[i].GetPixels());
+        File.WriteAllBytes(file, o.EncodeToPNG());
+        Say("SHEET " + file);
+    }
+}

@@ -196,6 +196,212 @@ def blob(name, size, loc=(0, 0, 0), rot=(0, 0, 0), m=None, detail=2, rough=0.12,
     return _finish(bm, name, loc, rot, m, smooth=None if flat else 60)
 
 
+def _spline(pts, n):
+    """Smooth curve through (x, y, z, r) points, resampled to n + 1 points."""
+    p = [Vector(q) for q in pts]
+    p = [p[0] * 2 - p[1]] + p + [p[-1] * 2 - p[-2]]
+    out = []
+    for i in range(n + 1):
+        t = i / n * (len(pts) - 1)
+        k = min(int(t), len(pts) - 2)
+        t -= k
+        a, b, c, d = p[k:k + 4]
+        out.append(0.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return out
+
+
+def limb(name, points, m=None, sides=8, rings=8, flat=1.0, cap=0.5, smooth=60):
+    """Organic tube through (x, y, z, radius) points with rounded ends.
+
+    Arms, legs, tails, necks, horns, hair locks, roots. flat < 1 squashes the section.
+    """
+    pts = [Vector(q) for q in (_spline([(*p[:3], p[3]) if len(p) == 4 else p for p in map(tuple, points)], rings))]
+    bm = bmesh.new()
+    loops, up = [], None
+    P = [Vector(p[:3]) for p in pts]
+    for i, p in enumerate(P):
+        d = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+        if up is None:
+            up = Vector((0, 1, 0)) if abs(d.y) < 0.9 else Vector((0, 0, 1))
+        up = (up - d * up.dot(d)).normalized()
+        side = d.cross(up)
+        r = max(pts[i][3], 1e-4)
+
+        def loop(c, r):
+            return [bm.verts.new(c + (up * math.cos(t) * flat + side * math.sin(t)) * r)
+                    for t in (2 * math.pi * (s + 0.5) / sides for s in range(sides))]
+        if i == 0 and cap:
+            loops.append(loop(p - d * r * cap * 0.8, r * 0.55))
+        loops.append(loop(p, r))
+        if i == len(P) - 1 and cap:
+            loops.append(loop(p + d * r * cap * 0.8, r * 0.55))
+    for a, b in zip(loops, loops[1:]):
+        for i in range(sides):
+            j = (i + 1) % sides
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    bm.faces.new(loops[0])
+    bm.faces.new(loops[-1])
+    return _finish(bm, name, (0, 0, 0), (0, 0, 0), m, smooth=smooth)
+
+
+def loft(name, rings, m=None, sides=12, power=2.4, loc=(0, 0, 0), rot=(0, 0, 0), smooth=50, hollow=0.0):
+    """Stack of rounded sections: rings = [(x, y, z, half_width, half_depth), ...] bottom to top.
+
+    Heads, torsos, skirts, boots, helmets, vases, cushions. power 2 = ellipse, 4 = almost a box.
+    hollow > 0 leaves the ends open and gives the wall that thickness (skirts, hoods, cuffs).
+    """
+    bm = bmesh.new()
+
+    def loop(x, y, z, a, b):
+        out = []
+        for s in range(sides):
+            t = 2 * math.pi * (s + 0.5) / sides
+            c, d = math.cos(t), math.sin(t)
+            out.append(bm.verts.new((x + a * math.copysign(abs(c) ** (2 / power), c),
+                                     y + b * math.copysign(abs(d) ** (2 / power), d), z)))
+        return out
+    loops = [loop(*r) for r in rings]
+    if hollow:
+        loops += [loop(x, y, z, max(a - hollow, 1e-3), max(b - hollow, 1e-3)) for x, y, z, a, b in reversed(rings)]
+        loops.append(loops[0])
+    for a, b in zip(loops, loops[1:]):
+        for i in range(sides):
+            j = (i + 1) % sides
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    if not hollow:
+        bm.faces.new(loops[0])
+        bm.faces.new(loops[-1])
+    return _finish(bm, name, loc, rot, m, smooth=smooth)
+
+
+def ball(name, size, loc=(0, 0, 0), rot=(0, 0, 0), m=None, sides=10, smooth=60):
+    """Smooth ellipsoid. Unlike other parts, loc is its CENTRE."""
+    n = max(4, sides // 2 + 1)
+    prof = [(0.5 * math.sin(math.pi * i / n), -0.5 * math.cos(math.pi * i / n)) for i in range(n + 1)]
+    ob = lathe(name, [(max(r, 0), z) for r, z in prof], loc, rot, m, sides, smooth=smooth)
+    ob.data.transform(Matrix.Diagonal((*size, 1)))
+    if smooth:
+        shade(ob, smooth)
+    return ob
+
+
+def apply_modifiers(ob):
+    bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    ob.modifiers.clear()
+    ob.data = me
+    return ob
+
+
+def _calm_borders(me, rounds):
+    """Let faces adopt the material of their neighbourhood, which turns jagged color edges into lines."""
+    at = {}
+    for p in me.polygons:
+        for v in p.vertices:
+            at.setdefault(v, []).append(p.index)
+    near = [{q for v in p.vertices for q in at[v]} for p in me.polygons]
+    area = [p.area for p in me.polygons]
+    idx = [p.material_index for p in me.polygons]
+    for _ in range(rounds):
+        new = []
+        for i, ns in enumerate(near):
+            score = {}
+            for q in ns:
+                score[idx[q]] = score.get(idx[q], 0) + area[q]
+            best = max(score, key=score.get)
+            new.append(best if score[best] > 1.15 * score.get(idx[i], 0) else idx[i])
+        idx = new
+    me.polygons.foreach_set("material_index", idx)
+
+
+def _smooth_borders(me, rounds=12):
+    """Slide the vertices between two colors along the surface until the border is a clean curve."""
+    from mathutils.bvhtree import BVHTree
+    side = {}
+    for p in me.polygons:
+        for e in p.edge_keys:
+            side.setdefault(e, set()).add(p.material_index)
+    near = {}
+    for (a, b), s in side.items():
+        if len(s) > 1:
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+    tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+    for _ in range(rounds):
+        new = {i: me.vertices[i].co * .4 + (me.vertices[n[0]].co + me.vertices[n[1]].co) * .3 for i, n in near.items() if len(n) == 2}
+        for i, co in new.items():
+            me.vertices[i].co = tree.find_nearest(co)[0]
+
+
+def fuse(name, obs, voxel=0.03, smooth=6, tris=2000, facet=False):
+    """Melt overlapping parts into ONE organic surface, keeping each part's color.
+
+    Build animals, creatures, faces, rocks or tree trunks from ball() and limb(), then fuse.
+    voxel: detail size in meters. smooth: how softly parts flow together. tris: target count.
+    """
+    from mathutils.bvhtree import BVHTree
+    src = join(name + "_src", obs)
+    ref = src.data
+    tree = BVHTree.FromPolygons([v.co for v in ref.vertices], [tuple(p.vertices) for p in ref.polygons])
+    ob = bpy.data.objects.new(name, ref.copy())
+    bpy.context.scene.collection.objects.link(ob)
+    r = ob.modifiers.new("r", "REMESH")
+    r.mode, r.voxel_size = "VOXEL", voxel
+    s = ob.modifiers.new("s", "SMOOTH")
+    s.factor, s.iterations = 0.5, smooth
+    apply_modifiers(ob)
+    n = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    if n > tris:
+        d = ob.modifiers.new("d", "DECIMATE")
+        d.ratio = tris / n
+        apply_modifiers(ob)
+    me = ob.data
+    me.materials.clear()
+    for x in ref.materials:
+        me.materials.append(x)
+    for p in me.polygons:
+        _, _, i, _ = tree.find_nearest(p.center)
+        p.material_index = ref.polygons[i].material_index
+    _calm_borders(me, 4)
+    _smooth_borders(me)
+    if facet:
+        me.polygons.foreach_set("use_smooth", [False] * len(me.polygons))
+    else:
+        shade(ob, 80)
+    bpy.data.objects.remove(src)
+    return ob
+
+
+def shade_top(ob, materials, noise=0.12, seed=0):
+    """Color faces dark to light by height and facing, like painted light. Great for foliage and rocks."""
+    rnd = random.Random(seed)
+    me = ob.data
+    me.materials.clear()
+    for x in materials:
+        me.materials.append(x)
+    zs = [v.co.z for v in me.vertices]
+    lo, h = min(zs), max(max(zs) - min(zs), 1e-6)
+    for p in me.polygons:
+        k = 0.55 * (p.center.z - lo) / h + 0.45 * (p.normal.z * 0.5 + 0.5) + rnd.uniform(-noise, noise)
+        p.material_index = min(len(materials) - 1, max(0, int(k * len(materials))))
+    return ob
+
+
+def foliage(name, size, loc=(0, 0, 0), materials=(), lumps=7, detail=2, seed=0):
+    """Full, irregular crown or bush standing on loc, shaded from dark below to light on top."""
+    rnd = random.Random(seed)
+    parts = [blob("f", (size[0] * .8, size[1] * .8, size[2] * .85), (0, 0, size[2] * .08), detail=detail, rough=.09, seed=seed)]
+    for i in range(lumps):
+        a = 2 * math.pi * i / lumps + rnd.uniform(-.3, .3)
+        k, z = rnd.uniform(.38, .55), rnd.uniform(.02, .5)
+        q = rnd.uniform(.24, .33) * (1.1 - z * .5)
+        parts.append(blob("f", (size[0] * k, size[1] * k, size[2] * k), (size[0] * q * math.cos(a), size[1] * q * math.sin(a), size[2] * z),
+                          (0, 0, i * 47), detail=max(1, detail - 1), rough=.1, seed=seed + i))
+    ob = join(name, parts)
+    ob.data.transform(Matrix.Translation(Vector(loc)))
+    return shade_top(ob, list(materials), seed=seed) if materials else ob
+
+
 # ---------- arranging ----------
 
 def jitter(ob, amount, seed=0):
@@ -370,16 +576,57 @@ def save(path):
     print("SAVED", os.path.abspath(path))
 
 
+def _strip_paths(path):
+    """Overwrite the absolute folder the exporter stores in the file (it can contain a user name)."""
+    raw = open(path, "rb").read()
+    folder = os.path.dirname(os.path.abspath(path))
+    for f in {folder, folder.replace("\\", "/"), folder.replace("/", "\\")}:
+        b = f.encode("utf-8")
+        raw = raw.replace(b, (b"./" * len(b))[:len(b) - 1] + b".")
+    open(path, "wb").write(raw)
+
+
 def export_fbx(path, obs=None):
-    """FBX with Unity-friendly axes, no leaf bones, one clip per action."""
+    """FBX with Unity-friendly axes, no leaf bones, one clip per action.
+
+    Textures stay separate files next to the FBX: Unity links them by name when both are
+    copied into the same folder, but leaves embedded textures unassigned. Stripped paths also
+    keep the user's folder names out of the file.
+    """
+    # Export the rest pose, otherwise the model stands in whatever frame was last shown.
+    for o in bpy.context.scene.objects:
+        if o.type == "ARMATURE":
+            if o.animation_data:
+                o.animation_data.action = None
+            for pb in o.pose.bones:
+                pb.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
     bpy.ops.object.select_all(action="DESELECT")
     for ob in obs or [o for o in bpy.context.scene.objects if o.type in {"MESH", "ARMATURE", "EMPTY"}]:
         ob.select_set(True)
     has_rig = any(o.type == "ARMATURE" for o in bpy.context.selected_objects)
+    if has_rig:
+        names = {b.name for o in bpy.context.selected_objects if o.type == "ARMATURE" for b in o.data.bones}
+        with open(os.path.splitext(os.path.abspath(path))[0] + "_clips.txt", "w") as f:
+            f.write("humanoid\n" if {"upper_arm.L", "thigh.L"} <= names else "generic\n")
+            f.writelines(f"{x.name} {'loop' if x.use_cyclic else 'once'}\n" for x in bpy.data.actions)
+        # Unity shows the first clip as the model's default pose, so make that the rest pose.
+        arm = next(o for o in bpy.context.selected_objects if o.type == "ARMATURE")
+        rest = bpy.data.actions.new("0_Rest")
+        arm.animation_data_create()
+        arm.animation_data.action = rest
+        for pb in arm.pose.bones:
+            for ch in ("location", "rotation_quaternion"):
+                pb.keyframe_insert(ch, frame=1)
+                pb.keyframe_insert(ch, frame=2)
     bpy.ops.export_scene.fbx(
         filepath=os.path.abspath(path), use_selection=True, apply_scale_options="FBX_SCALE_ALL",
         axis_forward="-Z", axis_up="Y", bake_space_transform=not has_rig,
         mesh_smooth_type="FACE", add_leaf_bones=False, use_armature_deform_only=True,
         bake_anim=has_rig, bake_anim_use_all_actions=has_rig, bake_anim_use_nla_strips=False,
-        bake_anim_simplify_factor=0.0, path_mode="COPY", embed_textures=True)
+        bake_anim_simplify_factor=0.0, path_mode="STRIP", embed_textures=False)
+    if has_rig:
+        arm.animation_data.action = None
+        bpy.data.actions.remove(rest)
+    _strip_paths(path)
     print("EXPORTED", os.path.abspath(path), os.path.getsize(path), "bytes")
